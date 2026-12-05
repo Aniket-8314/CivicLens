@@ -23,34 +23,36 @@ const FilterBar = ({
   setSort,
 }) => (
   <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-    <div className="flex flex-col sm:flex-row gap-3">
+    <div className="space-y-2.5">
       <input
         type="text"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         placeholder="Search by title, description, or landmark..."
-        className="flex-1 px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+        className="w-full min-w-0 px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
       />
-      <select
-        value={statusFilter}
-        onChange={(e) => setStatusFilter(e.target.value)}
-        className="px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white text-slate-700 font-medium"
-      >
-        {STATUSES.map((s) => (
-          <option key={s} value={s}>
-            {s === 'All' ? 'All Statuses' : s}
-          </option>
-        ))}
-      </select>
-      <select
-        value={sort}
-        onChange={(e) => setSort(e.target.value)}
-        className="px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white text-slate-700 font-medium"
-      >
-        <option value="priority">Highest Priority</option>
-        <option value="upvotes">Top Upvoted</option>
-        <option value="newest">Newest First</option>
-      </select>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="w-full min-w-0 px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white text-slate-700 font-medium"
+        >
+          {STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {s === 'All' ? 'All Statuses' : s}
+            </option>
+          ))}
+        </select>
+        <select
+          value={sort}
+          onChange={(e) => setSort(e.target.value)}
+          className="w-full min-w-0 px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white text-slate-700 font-medium"
+        >
+          <option value="priority">Highest Priority</option>
+          <option value="upvotes">Top Upvoted</option>
+          <option value="newest">Newest First</option>
+        </select>
+      </div>
     </div>
 
     <div className="flex flex-wrap gap-2">
