@@ -24,7 +24,13 @@ class UserResponse(UserBase):
     model_config = ConfigDict(from_attributes=True)
 
 class IssueStatusUpdate(BaseModel):
-    status : IssueStatus
+    status: IssueStatus
+    note: Optional[str] = None
+    proof_image_url: Optional[str] = None
+
+
+class IssueActionNote(BaseModel):
+    note: Optional[str] = None
 class IssueBase(BaseModel):
     title:str
     description:str
@@ -41,6 +47,8 @@ class IssueCreate(IssueBase):
 class IssueResponse(IssueBase):
     id:int
     status:IssueStatus
+    proof_image_url: Optional[str] = None
+    resolution_note: Optional[str] = None
     upvote_count:int
     has_upvoted: bool = False
     reporter_id:int
@@ -48,6 +56,32 @@ class IssueResponse(IssueBase):
     updated_at:datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class TimelineEventResponse(BaseModel):
+    id: int
+    issue_id: int
+    actor_id: Optional[int] = None
+    actor_name: str
+    old_status: Optional[str] = None
+    new_status: str
+    note: Optional[str] = None
+    proof_image_url: Optional[str] = None
+    created_at: datetime
+
+
+class CommentCreate(BaseModel):
+    content: str
+
+
+class CommentResponse(BaseModel):
+    id: int
+    issue_id: int
+    author_id: int
+    author_name: str
+    author_is_authority: bool
+    content: str
+    created_at: datetime
 
 class DuplicateCheckRequest(BaseModel):
     title: str

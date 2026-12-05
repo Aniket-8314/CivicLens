@@ -149,3 +149,76 @@ def test_rate_limit_blocks_excessive_issue_creation(client):
         },
     )
     assert blocked.status_code == 429
+
+
+def test_timeline_proof_of_fix_reopen_and_comments(client):
+    citizen_headers = _register_and_login(client, "c2@example.com", "Ravi Kumar")
+    authority_headers = _register_and_login(
+        client, "auth2@example.com", "Ward Officer", authority_secret="TEST_ADMIN_KEY"
+    )
+
+    create_res = client.post(
+        "/issues/create",
+        headers=citizen_headers,
+        json={
+            "title": "Burst water pipe",
+            "description": "Clean water leaking on main lane",
+            "category": "Water",
+            "latitude": 25.54,
+            "longitude": 84.86,
+            "landmark": "Station Road",
+        },
+    )
+    assert create_res.status_code == 201
+    issue_id = create_res.json()["id"]
+
+    # Authority acknowledges and resolves with proof photo & note
+    ack_res = client.patch(
+        f"/issues/{issue_id}/status",
+        headers=authority_headers,
+        json={"status": "Acknowledged", "note": "Assigned to plumbing team"},
+    )
+    assert ack_res.status_code == 200
+    assert ack_res.json()["status"] == "Acknowledged"
+
+    res_res = client.patch(
+        f"/issues/{issue_id}/status",
+        headers=authority_headers,
+        json={
+            "status": "Resolved",
+            "note": "Replaced joint valve",
+            "proof_image_url": "https://example.com/after.jpg",
+        },
+    )
+    assert res_res.status_code == 200
+    assert res_res.json()["proof_image_url"] == "https://example.com/after.jpg"
+    assert res_res.json()["resolution_note"] == "Replaced joint valve"
+
+    # Reporter reopens if issue persists
+    reopen_res = client.post(
+        f"/issues/{issue_id}/reopen",
+        headers=citizen_headers,
+        json={"note": "Still leaking slowly"},
+    )
+    assert reopen_res.status_code == 200
+    assert reopen_res.json()["status"] == "Reopened"
+
+    # Timeline should have 4 events
+    tl_res = client.get(f"/issues/{issue_id}/timeline")
+    assert tl_res.status_code == 200
+    events = tl_res.json()
+    assert len(events) == 4
+    assert [e["new_status"] for e in events] == ["Reported", "Acknowledged", "Resolved", "Reopened"]
+
+    # Comments
+    c_post = client.post(
+        f"/issues/{issue_id}/comments",
+        headers=citizen_headers,
+        json={"content": "Please check again today."},
+    )
+    assert c_post.status_code == 201
+    assert c_post.json()["author_name"] == "Ravi Kumar"
+
+    c_list = client.get(f"/issues/{issue_id}/comments")
+    assert c_list.status_code == 200
+    assert len(c_list.json()) == 1

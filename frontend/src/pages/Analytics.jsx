@@ -27,7 +27,7 @@ const Analytics = () => {
   }, []);
 
   // Colors for the Donut Chart
-  const COLORS = ['#e11d48', '#fbbf24', '#10b981']; // Red (Reported), Yellow (In Progress), Green (Resolved)
+  const COLORS = ['#e11d48', '#4f46e5', '#fbbf24', '#10b981', '#ea580c'];
 
   if (loading) return <div className="p-10 text-center">Loading City Intelligence...</div>;
   if (!analytics) return <div className="p-10 text-center text-red-500">Failed to load data.</div>;
@@ -91,7 +91,10 @@ const Analytics = () => {
             <div>
               <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Pending Resolution</p>
               <p className="text-4xl font-black text-slate-900">
-                {(analytics.by_status['Reported'] || 0) + (analytics.by_status['In Progress'] || 0)}
+                {(analytics.by_status['Reported'] || 0) +
+                  (analytics.by_status['Acknowledged'] || 0) +
+                  (analytics.by_status['In Progress'] || 0) +
+                  (analytics.by_status['Reopened'] || 0)}
               </p>
             </div>
           </div>

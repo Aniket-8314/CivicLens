@@ -111,6 +111,17 @@ def create_issue(
     db.commit()
     db.refresh(new_issue)
 
+    db.add(
+        models.IssueTimelineEvent(
+            issue_id=new_issue.id,
+            actor_id=user_id,
+            old_status=None,
+            new_status=new_issue.status.value,
+            note="Issue reported by citizen.",
+        )
+    )
+    db.commit()
+
     return _serialize_issues([new_issue], db, current_user)[0]
 
 
@@ -126,7 +137,12 @@ def check_duplicates(
     cos_lat = max(math.cos(math.radians(payload.latitude)), 0.1)
     lon_delta = payload.radius_meters / (111000.0 * cos_lat)
 
-    open_statuses = [models.IssueStatus.REPORTED, models.IssueStatus.IN_PROGRESS]
+    open_statuses = [
+        models.IssueStatus.REPORTED,
+        models.IssueStatus.ACKNOWLEDGED,
+        models.IssueStatus.IN_PROGRESS,
+        models.IssueStatus.REOPENED,
+    ]
     candidates = (
         db.query(models.Issue)
         .filter(
@@ -276,10 +292,176 @@ def update_issue_status(
     if not issue:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
 
+    old_status = issue.status.value
     issue.status = status_update.status
+    if status_update.proof_image_url is not None:
+        issue.proof_image_url = status_update.proof_image_url
+    if status_update.note is not None:
+        issue.resolution_note = status_update.note
+
+    db.add(
+        models.IssueTimelineEvent(
+            issue_id=issue.id,
+            actor_id=int(current_user["sub"]),
+            old_status=old_status,
+            new_status=status_update.status.value,
+            note=status_update.note,
+            proof_image_url=status_update.proof_image_url,
+        )
+    )
     db.commit()
     db.refresh(issue)
     return _serialize_issues([issue], db, current_user)[0]
+
+
+@router.post("/{issue_id}/reopen", response_model=schemas.IssueResponse)
+def reopen_issue(
+    issue_id: int,
+    payload: schemas.IssueActionNote,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(auth.get_current_user),
+):
+    user_id = int(current_user["sub"])
+    issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
+    if not issue:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    if issue.reporter_id != user_id and not current_user.get("is_authority"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the reporter or an authority can reopen this issue.")
+    if issue.status != models.IssueStatus.RESOLVED:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only resolved issues can be reopened.")
+
+    old_status = issue.status.value
+    issue.status = models.IssueStatus.REOPENED
+    db.add(
+        models.IssueTimelineEvent(
+            issue_id=issue.id,
+            actor_id=user_id,
+            old_status=old_status,
+            new_status=models.IssueStatus.REOPENED.value,
+            note=payload.note or "Reporter reopened the issue.",
+        )
+    )
+    db.commit()
+    db.refresh(issue)
+    return _serialize_issues([issue], db, current_user)[0]
+
+
+@router.post("/{issue_id}/confirm-fix", response_model=schemas.IssueResponse)
+def confirm_fix(
+    issue_id: int,
+    payload: schemas.IssueActionNote,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(auth.get_current_user),
+):
+    user_id = int(current_user["sub"])
+    issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
+    if not issue:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    if issue.reporter_id != user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the original reporter can confirm the fix.")
+    if issue.status != models.IssueStatus.RESOLVED:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Issue must be resolved before confirming.")
+
+    db.add(
+        models.IssueTimelineEvent(
+            issue_id=issue.id,
+            actor_id=user_id,
+            old_status=issue.status.value,
+            new_status=issue.status.value,
+            note=payload.note or "Citizen confirmed the fix.",
+        )
+    )
+    db.commit()
+    db.refresh(issue)
+    return _serialize_issues([issue], db, current_user)[0]
+
+
+@router.get("/{issue_id}/timeline", response_model=List[schemas.TimelineEventResponse])
+def get_issue_timeline(issue_id: int, db: Session = Depends(get_db)):
+    issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
+    if not issue:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+
+    events = (
+        db.query(models.IssueTimelineEvent)
+        .filter(models.IssueTimelineEvent.issue_id == issue_id)
+        .order_by(models.IssueTimelineEvent.created_at.asc(), models.IssueTimelineEvent.id.asc())
+        .all()
+    )
+    return [
+        schemas.TimelineEventResponse(
+            id=ev.id,
+            issue_id=ev.issue_id,
+            actor_id=ev.actor_id,
+            actor_name=ev.actor.full_name if ev.actor else "System",
+            old_status=ev.old_status,
+            new_status=ev.new_status,
+            note=ev.note,
+            proof_image_url=ev.proof_image_url,
+            created_at=ev.created_at,
+        )
+        for ev in events
+    ]
+
+
+@router.get("/{issue_id}/comments", response_model=List[schemas.CommentResponse])
+def get_issue_comments(issue_id: int, db: Session = Depends(get_db)):
+    issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
+    if not issue:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+
+    comments = (
+        db.query(models.Comment)
+        .filter(models.Comment.issue_id == issue_id)
+        .order_by(models.Comment.created_at.asc(), models.Comment.id.asc())
+        .all()
+    )
+    return [
+        schemas.CommentResponse(
+            id=c.id,
+            issue_id=c.issue_id,
+            author_id=c.author_id,
+            author_name=c.author.full_name if c.author else "Citizen",
+            author_is_authority=bool(c.author.is_authority) if c.author else False,
+            content=c.content,
+            created_at=c.created_at,
+        )
+        for c in comments
+    ]
+
+
+@router.post("/{issue_id}/comments", response_model=schemas.CommentResponse, status_code=status.HTTP_201_CREATED)
+def add_issue_comment(
+    issue_id: int,
+    payload: schemas.CommentCreate,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(auth.get_current_user),
+):
+    content = payload.content.strip()
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Comment cannot be empty.")
+
+    issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
+    if not issue:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+
+    user_id = int(current_user["sub"])
+    _enforce_rate_limit(db, f"comment:user:{user_id}", 15)
+
+    comment = models.Comment(issue_id=issue_id, author_id=user_id, content=content)
+    db.add(comment)
+    db.commit()
+    db.refresh(comment)
+
+    return schemas.CommentResponse(
+        id=comment.id,
+        issue_id=comment.issue_id,
+        author_id=comment.author_id,
+        author_name=comment.author.full_name if comment.author else "Citizen",
+        author_is_authority=bool(comment.author.is_authority) if comment.author else False,
+        content=comment.content,
+        created_at=comment.created_at,
+    )
 
 
 @router.post("/{id}/upvote", response_model=schemas.IssueResponse)

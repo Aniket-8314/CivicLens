@@ -5,9 +5,10 @@ import { AuthContext } from '../context/authContext';
 import MapWidget from '../components/MapWidget';
 import api from '../services/api';
 import ReportModal from '../components/ReportModal';
+import IssueDetailModal from '../components/IssueDetailModal';
 
 const CATEGORIES = ['All', 'Road', 'Water', 'Electricity', 'Sanitation'];
-const STATUSES = ['All', 'Reported', 'In Progress', 'Resolved'];
+const STATUSES = ['All', 'Reported', 'Acknowledged', 'In Progress', 'Resolved', 'Reopened'];
 
 const FilterBar = ({
   search,
@@ -75,12 +76,17 @@ const CitizenView = ({
   setSelectedPosition,
   handleUpvote,
   setIsModalOpen,
+  onSelectIssue,
   filterProps,
   hasMore,
   onLoadMore,
   isFetching,
 }) => {
-  const pending = (analytics?.by_status?.['Reported'] || 0) + (analytics?.by_status?.['In Progress'] || 0);
+  const pending =
+    (analytics?.by_status?.['Reported'] || 0) +
+    (analytics?.by_status?.['Acknowledged'] || 0) +
+    (analytics?.by_status?.['In Progress'] || 0) +
+    (analytics?.by_status?.['Reopened'] || 0);
   const resolved = analytics?.by_status?.['Resolved'] || 0;
 
   return (
@@ -177,10 +183,22 @@ const CitizenView = ({
                   )}
 
                   <div className="mt-5 flex justify-between items-center pt-4 border-t border-slate-100 gap-2">
-                    <p className="text-xs font-medium text-slate-500 flex items-center group-hover:text-blue-500 transition-colors truncate">
-                      <span className="mr-1.5">📍</span>
-                      {issue.landmark ? issue.landmark : 'View location'}
-                    </p>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <p className="text-xs font-medium text-slate-500 flex items-center group-hover:text-blue-500 transition-colors truncate">
+                        <span className="mr-1.5">📍</span>
+                        {issue.landmark ? issue.landmark : 'View location'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectIssue(issue);
+                        }}
+                        className="text-xs font-bold text-blue-600 hover:underline shrink-0"
+                      >
+                        Timeline & Comments
+                      </button>
+                    </div>
 
                     <button
                       onClick={(e) => {
@@ -242,6 +260,7 @@ const AuthorityView = ({
   handleStatusChange,
   selectedPosition,
   setSelectedPosition,
+  onSelectIssue,
   filterProps,
   hasMore,
   onLoadMore,
@@ -268,7 +287,10 @@ const AuthorityView = ({
             <div>
               <p className="text-xs font-black text-yellow-500 uppercase tracking-widest">Requires Action</p>
               <p className="text-4xl font-black text-slate-800 mt-2">
-                {(analytics.by_status?.['Reported'] || 0) + (analytics.by_status?.['In Progress'] || 0)}
+                {(analytics.by_status?.['Reported'] || 0) +
+                  (analytics.by_status?.['Acknowledged'] || 0) +
+                  (analytics.by_status?.['In Progress'] || 0) +
+                  (analytics.by_status?.['Reopened'] || 0)}
               </p>
             </div>
             <div className="h-14 w-14 bg-yellow-50 rounded-xl border border-yellow-100 flex items-center justify-center text-2xl">⚠️</div>
@@ -385,6 +407,13 @@ const AuthorityView = ({
 
                         <td className="p-4" onClick={(e) => e.stopPropagation()}>
                           <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onSelectIssue(issue)}
+                              className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap"
+                            >
+                              Details
+                            </button>
                             {issue.status === 'Reported' && (
                               <button
                                 onClick={() => handleStatusChange(issue.id, 'In Progress')}
@@ -422,6 +451,7 @@ const Dashboard = () => {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedPosition, setSelectedPosition] = useState(null);
+  const [activeIssue, setActiveIssue] = useState(null);
 
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
@@ -534,6 +564,7 @@ const Dashboard = () => {
           handleStatusChange={(issueId, newStatus) => statusMutation.mutate({ issueId, newStatus })}
           selectedPosition={selectedPosition}
           setSelectedPosition={setSelectedPosition}
+          onSelectIssue={setActiveIssue}
           filterProps={filterProps}
           hasMore={hasMore}
           onLoadMore={() => setLimit((prev) => Math.min(100, prev + 25))}
@@ -546,6 +577,7 @@ const Dashboard = () => {
           setSelectedPosition={setSelectedPosition}
           handleUpvote={(issueId) => upvoteMutation.mutate(issueId)}
           setIsModalOpen={setIsModalOpen}
+          onSelectIssue={setActiveIssue}
           filterProps={filterProps}
           hasMore={hasMore}
           onLoadMore={() => setLimit((prev) => Math.min(100, prev + 25))}
@@ -557,6 +589,16 @@ const Dashboard = () => {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onIssueReported={refreshDashboard}
+      />
+
+      <IssueDetailModal
+        issue={activeIssue}
+        user={user}
+        onClose={() => setActiveIssue(null)}
+        onUpdated={(updated) => {
+          setActiveIssue(updated);
+          refreshDashboard();
+        }}
       />
     </div>
   );

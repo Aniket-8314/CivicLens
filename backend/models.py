@@ -26,8 +26,10 @@ class IssueCategory(str, enum.Enum):
     
 class IssueStatus(str, enum.Enum):
     REPORTED = "Reported"
+    ACKNOWLEDGED = "Acknowledged"
     IN_PROGRESS = "In Progress"
     RESOLVED = "Resolved"
+    REOPENED = "Reopened"
 
     
 class Issue(Base):
@@ -45,6 +47,8 @@ class Issue(Base):
     landmark = Column(String, nullable=True)
     
     image_url = Column(String, nullable=True)
+    proof_image_url = Column(String, nullable=True)
+    resolution_note = Column(Text, nullable=True)
     upvote_count = Column(Integer, default=0, nullable=False)
     
     reporter_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
@@ -53,6 +57,8 @@ class Issue(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
     reporter = relationship("User", back_populates="issues")
+    timeline_events = relationship("IssueTimelineEvent", back_populates="issue", cascade="all, delete-orphan")
+    comments = relationship("Comment", back_populates="issue", cascade="all, delete-orphan")
      
 class Upvote(Base):
     __tablename__ = "upvotes"
@@ -68,4 +74,33 @@ class RateLimit(Base):
     id = Column(Integer, primary_key=True, index=True)
     key = Column(String, index=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class IssueTimelineEvent(Base):
+    __tablename__ = "issue_timeline_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    issue_id = Column(Integer, ForeignKey("issues.id", ondelete="CASCADE"), nullable=False, index=True)
+    actor_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    old_status = Column(String, nullable=True)
+    new_status = Column(String, nullable=False)
+    note = Column(Text, nullable=True)
+    proof_image_url = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    issue = relationship("Issue", back_populates="timeline_events")
+    actor = relationship("User")
+
+
+class Comment(Base):
+    __tablename__ = "comments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    issue_id = Column(Integer, ForeignKey("issues.id", ondelete="CASCADE"), nullable=False, index=True)
+    author_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    content = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    issue = relationship("Issue", back_populates="comments")
+    author = relationship("User")
     

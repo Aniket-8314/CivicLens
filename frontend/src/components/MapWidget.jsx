@@ -8,6 +8,8 @@ import 'leaflet.markercluster';
 const STATUS_COLORS = {
   Resolved: '#16a34a',
   'In Progress': '#2563eb',
+  Acknowledged: '#4f46e5',
+  Reopened: '#ea580c',
   Reported: '#e11d48',
 };
 
