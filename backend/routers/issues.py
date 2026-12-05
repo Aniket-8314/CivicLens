@@ -7,7 +7,7 @@ import re
 import uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -17,6 +17,7 @@ import models
 import schemas
 from database import get_db, supabase
 from services.ai_service import analyze_issue_preview, compute_priority_score
+from services.notification_service import send_status_notification
 
 router = APIRouter(
     prefix="/issues",
@@ -141,11 +142,19 @@ async def analyze_issue(
 @router.post("/create", response_model=schemas.IssueResponse, status_code=status.HTTP_201_CREATED)
 def create_issue(
     issue: schemas.IssueCreate,
+    request: Request,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(auth.get_current_user),
+    current_user: Optional[dict] = Depends(auth.get_optional_current_user),
 ):
-    user_id = int(current_user["sub"])
-    _enforce_rate_limit(db, f"create_issue:user:{user_id}", MAX_ISSUES_PER_WINDOW)
+    if current_user:
+        user_id = int(current_user["sub"])
+        _enforce_rate_limit(db, f"create_issue:user:{user_id}", MAX_ISSUES_PER_WINDOW)
+        is_anonymous = False
+    else:
+        user_id = None
+        client_ip = request.client.host if request.client else "unknown"
+        _enforce_rate_limit(db, f"create_issue:anon:{client_ip}", MAX_ISSUES_PER_WINDOW)
+        is_anonymous = True
 
     issue_data = issue.model_dump()
     issue_data["severity"] = max(1, min(5, int(issue_data.get("severity") or 3)))
@@ -165,6 +174,7 @@ def create_issue(
         priority_score=initial_priority,
         sla_due_at=now + timedelta(hours=sla_hours),
         reporter_id=user_id,
+        is_anonymous=is_anonymous,
     )
 
     db.add(new_issue)
@@ -177,7 +187,7 @@ def create_issue(
             actor_id=user_id,
             old_status=None,
             new_status=new_issue.status.value,
-            note="Issue reported by citizen.",
+            note="Reported anonymously." if is_anonymous else "Issue reported by citizen.",
         )
     )
     db.commit()
@@ -427,6 +437,7 @@ def assign_issue(
 def update_issue_status(
     issue_id: int,
     status_update: schemas.IssueStatusUpdate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: dict = Depends(auth.get_current_user),
 ):
@@ -470,6 +481,21 @@ def update_issue_status(
     )
     db.commit()
     db.refresh(issue)
+
+    recipient_email = issue.reporter.email if issue.reporter else (
+        issue.reporter_contact if issue.reporter_contact and "@" in issue.reporter_contact else None
+    )
+    telegram_chat_id = issue.reporter.telegram_chat_id if issue.reporter else None
+    background_tasks.add_task(
+        send_status_notification,
+        issue_id=issue.id,
+        issue_title=issue.title,
+        new_status=status_update.status.value,
+        note=status_update.note,
+        recipient_email=recipient_email,
+        telegram_chat_id=telegram_chat_id,
+    )
+
     return _serialize_issues([issue], db, current_user)[0]
 
 

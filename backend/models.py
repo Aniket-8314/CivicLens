@@ -15,6 +15,7 @@ class User(Base):
     full_name=Column(String,nullable=False)
     is_authority=Column(Boolean,default=False,nullable=False)
     role=Column(String,default="citizen",nullable=False)
+    telegram_chat_id=Column(String,nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
     issues = relationship("Issue", back_populates="reporter", foreign_keys="Issue.reporter_id") 
@@ -57,8 +58,10 @@ class Issue(Base):
     sla_due_at = Column(DateTime(timezone=True), nullable=True)
     is_escalated = Column(Boolean, default=False, nullable=False)
     assigned_to_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    is_anonymous = Column(Boolean, default=False, nullable=False)
+    reporter_contact = Column(String, nullable=True)
 
-    reporter_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    reporter_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
     
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

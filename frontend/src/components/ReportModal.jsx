@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet';
+import { AuthContext } from '../context/authContext';
 import api from '../services/api';
 import { compressImage } from '../utils/imageCompression';
+import { saveOfflineDraft } from '../utils/offlineDrafts';
 
 const DEFAULT_CENTER = [25.5358, 84.8511];
 
@@ -15,12 +17,14 @@ const LocationPickerEvents = ({ onPick }) => {
 };
 
 const ReportModal = ({ isOpen, onClose, onIssueReported }) => {
+  const { user } = useContext(AuthContext);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('Road');
   const [severity, setSeverity] = useState(3);
   const [locationContext, setLocationContext] = useState('General');
   const [landmark, setLandmark] = useState('');
+  const [reporterContact, setReporterContact] = useState('');
 
   const [coords, setCoords] = useState(null);
   const [imageFile, setImageFile] = useState(null);
@@ -45,6 +49,7 @@ const ReportModal = ({ isOpen, onClose, onIssueReported }) => {
     setSeverity(3);
     setLocationContext('General');
     setLandmark('');
+    setReporterContact('');
     setCoords(null);
     setImageFile(null);
     setImagePreview(null);
@@ -122,10 +127,32 @@ const ReportModal = ({ isOpen, onClose, onIssueReported }) => {
   const submitIssue = async (lat, lng) => {
     setIsSubmitting(true);
     setError('');
+    const payload = {
+      title,
+      description,
+      category,
+      severity: Number(severity),
+      location_context: locationContext,
+      landmark,
+      reporter_contact: !user && reporterContact.trim() ? reporterContact.trim() : null,
+      latitude: lat,
+      longitude: lng,
+      image_url: null,
+    };
+
+    if (!navigator.onLine) {
+      saveOfflineDraft(payload);
+      resetForm();
+      onClose();
+      onIssueReported();
+      setIsSubmitting(false);
+      return;
+    }
+
     try {
       let finalImageUrl = null;
 
-      if (imageFile) {
+      if (imageFile && user) {
         const formData = new FormData();
         formData.append('file', imageFile);
         const uploadRes = await api.post('/issues/upload-image', formData, {
@@ -134,23 +161,20 @@ const ReportModal = ({ isOpen, onClose, onIssueReported }) => {
         finalImageUrl = uploadRes.data.image_url;
       }
 
-      await api.post('/issues/create', {
-        title,
-        description,
-        category,
-        severity: Number(severity),
-        location_context: locationContext,
-        landmark,
-        latitude: lat,
-        longitude: lng,
-        image_url: finalImageUrl,
-      });
+      await api.post('/issues/create', { ...payload, image_url: finalImageUrl });
 
       resetForm();
       onClose();
       onIssueReported();
     } catch (err) {
-      setError(err.response?.data?.detail || 'Failed to submit issue. Please try again.');
+      if (!err.response) {
+        saveOfflineDraft(payload);
+        resetForm();
+        onClose();
+        onIssueReported();
+      } else {
+        setError(err.response?.data?.detail || 'Failed to submit issue. Please try again.');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -272,17 +296,34 @@ const ReportModal = ({ isOpen, onClose, onIssueReported }) => {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {!user && (
+            <div className="bg-blue-50 border border-blue-100 rounded-lg p-3 text-xs text-blue-800 space-y-2">
+              <p className="font-semibold">
+                Reporting anonymously (optional login). Photo upload requires signing in.
+              </p>
+              <input
+                type="text"
+                value={reporterContact}
+                onChange={(e) => setReporterContact(e.target.value)}
+                placeholder="Optional email for status updates"
+                className="w-full px-3 py-1.5 text-xs border border-blue-200 rounded-md bg-white text-slate-800"
+              />
+            </div>
+          )}
+
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="block text-sm font-medium text-slate-700">Photo Evidence (Optional, auto-compressed)</label>
-              <button
-                type="button"
-                disabled={isAnalyzing}
-                onClick={() => runAiAnalysis()}
-                className="text-xs font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md"
-              >
-                {isAnalyzing ? 'Analyzing...' : 'AI Auto-Detect'}
-              </button>
+              {user && (
+                <button
+                  type="button"
+                  disabled={isAnalyzing}
+                  onClick={() => runAiAnalysis()}
+                  className="text-xs font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md"
+                >
+                  {isAnalyzing ? 'Analyzing...' : 'AI Auto-Detect'}
+                </button>
+              )}
             </div>
             <input
               type="file"

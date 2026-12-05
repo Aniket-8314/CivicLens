@@ -76,6 +76,21 @@ def get_me(current_user=Depends(auth.get_current_user), db: Session = Depends(ge
     return {"user": schemas.UserResponse.model_validate(user)}
 
 
+@router.patch("/me/preferences", response_model=schemas.UserResponse)
+def update_preferences(
+    prefs: schemas.UserPreferencesUpdate,
+    current_user=Depends(auth.get_current_user),
+    db: Session = Depends(get_db),
+):
+    user = db.query(models.User).filter(models.User.id == int(current_user["sub"])).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    user.telegram_chat_id = prefs.telegram_chat_id.strip() if prefs.telegram_chat_id else None
+    db.commit()
+    db.refresh(user)
+    return user
+
+
 @router.get("/field-workers", response_model=List[schemas.UserResponse])
 def list_field_workers(
     current_user=Depends(auth.get_current_user),

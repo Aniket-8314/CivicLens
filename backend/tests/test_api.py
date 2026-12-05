@@ -370,3 +370,37 @@ def test_field_worker_assignment_sla_csv_and_analytics(client):
     assert "sla_compliance_pct" in summary
     assert "daily_trends" in summary and len(summary["daily_trends"]) == 7
     assert "heatmap_points" in summary and len(summary["heatmap_points"]) == 1
+
+
+def test_anonymous_reporting_and_user_preferences(client):
+    anon_res = client.post(
+        "/issues/create",
+        json={
+            "title": "Blocked drain near market",
+            "description": "Drain overflowing onto sidewalk",
+            "category": "Water",
+            "latitude": 25.56,
+            "longitude": 84.87,
+            "landmark": "Sabzi Mandi",
+            "reporter_contact": "citizen_anon@example.com",
+        },
+    )
+    assert anon_res.status_code == 201, anon_res.text
+    anon_issue = anon_res.json()
+    assert anon_issue["is_anonymous"] is True
+    assert anon_issue["reporter_id"] is None
+
+    # Public fetch works without auth
+    fetch_res = client.get("/issues/fetch")
+    assert fetch_res.status_code == 200
+    assert any(i["id"] == anon_issue["id"] for i in fetch_res.json())
+
+    # User Telegram preference update
+    headers = _register_and_login(client, "tg@example.com", "Telegram User")
+    pref_res = client.patch(
+        "/users/me/preferences",
+        headers=headers,
+        json={"telegram_chat_id": "123456789"},
+    )
+    assert pref_res.status_code == 200
+    assert pref_res.json()["telegram_chat_id"] == "123456789"

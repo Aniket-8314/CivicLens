@@ -1,0 +1,15 @@
+{
+  "name": "CivicLens — Civic Issue Tracker",
+  "short_name": "CivicLens",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

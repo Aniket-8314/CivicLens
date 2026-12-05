@@ -21,9 +21,14 @@ class UserResponse(UserBase):
     id:int
     is_authority:bool
     role: str = "citizen"
+    telegram_chat_id: Optional[str] = None
     created_at:datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class UserPreferencesUpdate(BaseModel):
+    telegram_chat_id: Optional[str] = None
 
 class IssueStatusUpdate(BaseModel):
     status: IssueStatus
@@ -46,6 +51,7 @@ class IssueBase(BaseModel):
     landmark: Optional[str] = None
     severity: int = 3
     location_context: str = "General"
+    reporter_contact: Optional[str] = None
 
     image_url: Optional[str] = None
 
@@ -65,7 +71,8 @@ class IssueResponse(IssueBase):
     is_escalated: bool = False
     assigned_to_id: Optional[int] = None
     assigned_to_name: Optional[str] = None
-    reporter_id:int
+    is_anonymous: bool = False
+    reporter_id: Optional[int] = None
     created_at:datetime
     updated_at:datetime
 

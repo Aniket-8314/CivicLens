@@ -2,10 +2,12 @@ import React, { useContext, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthContext } from '../context/authContext';
+import { LanguageContext } from '../context/languageContext';
 import MapWidget from '../components/MapWidget';
 import api from '../services/api';
 import ReportModal from '../components/ReportModal';
 import IssueDetailModal from '../components/IssueDetailModal';
+import { clearOfflineDrafts, getOfflineDrafts } from '../utils/offlineDrafts';
 
 const CATEGORIES = ['All', 'Road', 'Water', 'Electricity', 'Sanitation'];
 const STATUSES = ['All', 'Reported', 'Acknowledged', 'In Progress', 'Resolved', 'Reopened'];
@@ -82,6 +84,7 @@ const CitizenView = ({
   hasMore,
   onLoadMore,
   isFetching,
+  t,
 }) => {
   const pending =
     (analytics?.by_status?.['Reported'] || 0) +
@@ -103,22 +106,22 @@ const CitizenView = ({
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
               </svg>
-              Report New Issue
+              {t('reportNewIssue')}
             </button>
 
             {analytics && (
               <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
-                <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest">Neighborhood Stats</h3>
+                <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest">{t('neighborhoodStats')}</h3>
                 <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
-                  <span className="text-sm font-semibold text-slate-600">Total Reports</span>
+                  <span className="text-sm font-semibold text-slate-600">{t('totalReports')}</span>
                   <span className="text-lg font-black text-slate-800">{analytics.total}</span>
                 </div>
                 <div className="flex items-center justify-between p-3 bg-yellow-50 rounded-lg border border-yellow-100">
-                  <span className="text-sm font-semibold text-yellow-700">Action Required</span>
+                  <span className="text-sm font-semibold text-yellow-700">{t('actionRequired')}</span>
                   <span className="text-lg font-black text-yellow-600">{pending}</span>
                 </div>
                 <div className="flex items-center justify-between p-3 bg-green-50 rounded-lg border border-green-100">
-                  <span className="text-sm font-semibold text-green-700">Resolved</span>
+                  <span className="text-sm font-semibold text-green-700">{t('resolved')}</span>
                   <span className="text-lg font-black text-green-600">{resolved}</span>
                 </div>
               </div>
@@ -129,7 +132,7 @@ const CitizenView = ({
         {/* CENTER COLUMN */}
         <div className="lg:col-span-5 space-y-5">
           <div className="flex items-center justify-between pb-2 border-b-2 border-slate-100">
-            <h2 className="text-2xl font-extrabold text-slate-800 tracking-tight">Community Feed</h2>
+            <h2 className="text-2xl font-extrabold text-slate-800 tracking-tight">{t('communityFeed')}</h2>
             <span className="bg-white text-slate-500 text-xs font-bold px-3 py-1 rounded-full border border-slate-200 shadow-sm">
               {issues.length} {isFetching ? 'Loading...' : 'Updates'}
             </span>
@@ -484,11 +487,13 @@ const AuthorityView = ({
 
 const Dashboard = () => {
   const { user, logout } = useContext(AuthContext);
+  const { lang, toggleLanguage, t } = useContext(LanguageContext);
   const queryClient = useQueryClient();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedPosition, setSelectedPosition] = useState(null);
   const [activeIssue, setActiveIssue] = useState(null);
+  const [offlineCount, setOfflineCount] = useState(() => getOfflineDrafts().length);
 
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
@@ -573,8 +578,24 @@ const Dashboard = () => {
   };
 
   const refreshDashboard = () => {
+    setOfflineCount(getOfflineDrafts().length);
     queryClient.invalidateQueries({ queryKey: ['issues'] });
     queryClient.invalidateQueries({ queryKey: ['analytics'] });
+  };
+
+  const handleSyncOfflineDrafts = async () => {
+    const drafts = getOfflineDrafts();
+    if (!drafts.length) return;
+    try {
+      for (const draft of drafts) {
+        const { savedAt: _savedAt, ...payload } = draft;
+        await api.post('/issues/create', payload);
+      }
+      clearOfflineDrafts();
+      refreshDashboard();
+    } catch {
+      alert('Still offline or unable to sync drafts right now.');
+    }
   };
 
   const filterProps = {
@@ -594,7 +615,7 @@ const Dashboard = () => {
     <div className="h-screen w-screen flex flex-col bg-[#F8FAFC] overflow-hidden font-sans">
       <header className="bg-slate-900 text-white px-6 py-4 flex justify-between items-center z-20 shadow-md">
         <div className="flex items-center gap-4">
-          <h1 className="text-2xl font-black tracking-tight text-white">CivicLens</h1>
+          <h1 className="text-2xl font-black tracking-tight text-white">{t('appName')}</h1>
           {user?.is_authority && (
             <span className="bg-blue-600 text-white text-[10px] uppercase font-black px-2.5 py-1 rounded-md tracking-widest whitespace-nowrap">
               Authority
@@ -611,9 +632,26 @@ const Dashboard = () => {
               {assignedToMe ? 'Showing My Tasks' : 'My Assigned Tasks'}
             </button>
           )}
+          {offlineCount > 0 && (
+            <button
+              type="button"
+              onClick={handleSyncOfflineDrafts}
+              className="bg-amber-500 hover:bg-amber-400 text-slate-900 text-xs font-bold px-3 py-1 rounded-md transition"
+            >
+              {t('syncDrafts')} ({offlineCount})
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center gap-5">
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={toggleLanguage}
+            className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1.5 rounded-lg text-xs font-bold transition"
+          >
+            {lang === 'en' ? 'हिं / EN' : 'EN / हिं'}
+          </button>
+
           <Link
             to="/analytics"
             className="flex items-center gap-2 text-slate-300 hover:text-white text-sm font-bold transition-colors whitespace-nowrap"
@@ -626,20 +664,39 @@ const Dashboard = () => {
                 d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
               />
             </svg>
-            Data Portal
+            {t('dataPortal')}
           </Link>
 
           <div className="h-5 w-px bg-slate-700 hidden sm:block" />
 
-          <span className="font-bold hidden sm:block text-slate-300 text-sm whitespace-nowrap">
-            {user?.full_name}
-          </span>
-          <button
-            onClick={logout}
-            className="bg-slate-800 hover:bg-red-500 text-slate-200 hover:text-white px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap"
-          >
-            Sign Out
-          </button>
+          {user ? (
+            <>
+              <span className="font-bold hidden sm:block text-slate-300 text-sm whitespace-nowrap">
+                {user?.full_name}
+              </span>
+              <button
+                onClick={logout}
+                className="bg-slate-800 hover:bg-red-500 text-slate-200 hover:text-white px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap"
+              >
+                {t('signOut')}
+              </button>
+            </>
+          ) : (
+            <div className="flex items-center gap-2">
+              <Link
+                to="/login"
+                className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition"
+              >
+                {t('signIn')}
+              </Link>
+              <Link
+                to="/register"
+                className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold transition"
+              >
+                {t('register')}
+              </Link>
+            </div>
+          )}
         </div>
       </header>
 
@@ -671,6 +728,7 @@ const Dashboard = () => {
           hasMore={hasMore}
           onLoadMore={() => setLimit((prev) => Math.min(100, prev + 25))}
           isFetching={isFetching}
+          t={t}
         />
       )}
 
