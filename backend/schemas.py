@@ -1,5 +1,5 @@
 from pydantic import BaseModel, EmailStr, ConfigDict
-from typing import Optional
+from typing import Optional, List
 from datetime import datetime
 
 from models import IssueCategory, IssueStatus
@@ -42,11 +42,28 @@ class IssueResponse(IssueBase):
     id:int
     status:IssueStatus
     upvote_count:int
+    has_upvoted: bool = False
     reporter_id:int
     created_at:datetime
     updated_at:datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+class DuplicateCheckRequest(BaseModel):
+    title: str
+    description: str
+    category: IssueCategory
+    latitude: float
+    longitude: float
+    radius_meters: float = 250.0
+
+class DuplicateCandidate(BaseModel):
+    issue: IssueResponse
+    distance_meters: float
+    similarity_score: float
+
+class DuplicateCheckResponse(BaseModel):
+    duplicates: List[DuplicateCandidate]
 
 class Token(BaseModel):
     access_token:str

@@ -1,7 +1,7 @@
 import React, { useState, useContext } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../services/api';
-import { AuthContext } from '../context/AuthContext';
+import { AuthContext } from '../context/authContext';
 
 const Register = () => {
   const [fullName, setFullName] = useState('');
@@ -31,8 +31,15 @@ const Register = () => {
 
       await api.post('/users/register', payload);
 
-      await login(email, password); 
-      
+      const loginRes = await api.post('/users/login', {
+        email: email,
+        password: password,
+      });
+      const token = loginRes.data.access_token;
+      localStorage.setItem('token', token);
+      const userRes = await api.get('/users/me');
+      login(token, userRes.data.user);
+
       navigate('/');
       
     } catch (err) {

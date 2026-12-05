@@ -1,46 +1,115 @@
-import React, { useContext, useState, useEffect, useCallback } from 'react';
+import React, { useContext, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AuthContext } from '../context/AuthContext';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AuthContext } from '../context/authContext';
 import MapWidget from '../components/MapWidget';
 import api from '../services/api';
 import ReportModal from '../components/ReportModal';
 
-// ==========================================
-// 1. CITIZEN VIEW (3-Column Social Feed Layout)
-// ==========================================
-const CitizenView = ({ issues, analytics, selectedPosition, setSelectedPosition, handleUpvote, setIsModalOpen }) => {
+const CATEGORIES = ['All', 'Road', 'Water', 'Electricity', 'Sanitation'];
+const STATUSES = ['All', 'Reported', 'In Progress', 'Resolved'];
+
+const FilterBar = ({
+  search,
+  setSearch,
+  category,
+  setCategory,
+  statusFilter,
+  setStatusFilter,
+  sort,
+  setSort,
+}) => (
+  <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+    <div className="flex flex-col sm:flex-row gap-3">
+      <input
+        type="text"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Search by title, description, or landmark..."
+        className="flex-1 px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+      />
+      <select
+        value={statusFilter}
+        onChange={(e) => setStatusFilter(e.target.value)}
+        className="px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white text-slate-700 font-medium"
+      >
+        {STATUSES.map((s) => (
+          <option key={s} value={s}>
+            {s === 'All' ? 'All Statuses' : s}
+          </option>
+        ))}
+      </select>
+      <select
+        value={sort}
+        onChange={(e) => setSort(e.target.value)}
+        className="px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white text-slate-700 font-medium"
+      >
+        <option value="upvotes">Top Upvoted</option>
+        <option value="newest">Newest First</option>
+      </select>
+    </div>
+
+    <div className="flex flex-wrap gap-2">
+      {CATEGORIES.map((cat) => (
+        <button
+          key={cat}
+          type="button"
+          onClick={() => setCategory(cat)}
+          className={`px-3 py-1 rounded-full text-xs font-bold transition ${
+            category === cat
+              ? 'bg-slate-900 text-white'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }`}
+        >
+          {cat}
+        </button>
+      ))}
+    </div>
+  </div>
+);
+
+const CitizenView = ({
+  issues,
+  analytics,
+  selectedPosition,
+  setSelectedPosition,
+  handleUpvote,
+  setIsModalOpen,
+  filterProps,
+  hasMore,
+  onLoadMore,
+  isFetching,
+}) => {
   const pending = (analytics?.by_status?.['Reported'] || 0) + (analytics?.by_status?.['In Progress'] || 0);
   const resolved = analytics?.by_status?.['Resolved'] || 0;
 
   return (
     <div className="flex-1 overflow-y-auto bg-[#F8FAFC] custom-scrollbar">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
-        
-        {/* LEFT COLUMN: Actions & Stats */}
+        {/* LEFT COLUMN */}
         <div className="lg:col-span-3 space-y-6">
           <div className="sticky top-8 space-y-6">
-            <button 
-              onClick={() => setIsModalOpen(true)} 
+            <button
+              onClick={() => setIsModalOpen(true)}
               className="w-full bg-slate-900 hover:bg-blue-600 text-white font-bold py-3.5 px-4 rounded-xl shadow-md hover:shadow-xl transition-all hover:-translate-y-1 flex items-center justify-center gap-2"
             >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4"></path></svg>
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+              </svg>
               Report New Issue
             </button>
-            
+
             {analytics && (
               <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
                 <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest">Neighborhood Stats</h3>
-                
                 <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
                   <span className="text-sm font-semibold text-slate-600">Total Reports</span>
                   <span className="text-lg font-black text-slate-800">{analytics.total}</span>
                 </div>
-                
                 <div className="flex items-center justify-between p-3 bg-yellow-50 rounded-lg border border-yellow-100">
                   <span className="text-sm font-semibold text-yellow-700">Action Required</span>
                   <span className="text-lg font-black text-yellow-600">{pending}</span>
                 </div>
-                
                 <div className="flex items-center justify-between p-3 bg-green-50 rounded-lg border border-green-100">
                   <span className="text-sm font-semibold text-green-700">Resolved</span>
                   <span className="text-lg font-black text-green-600">{resolved}</span>
@@ -50,26 +119,28 @@ const CitizenView = ({ issues, analytics, selectedPosition, setSelectedPosition,
           </div>
         </div>
 
-        {/* CENTER COLUMN: The Feed */}
-        <div className="lg:col-span-5 space-y-6">
+        {/* CENTER COLUMN */}
+        <div className="lg:col-span-5 space-y-5">
           <div className="flex items-center justify-between pb-2 border-b-2 border-slate-100">
             <h2 className="text-2xl font-extrabold text-slate-800 tracking-tight">Community Feed</h2>
             <span className="bg-white text-slate-500 text-xs font-bold px-3 py-1 rounded-full border border-slate-200 shadow-sm">
-              {issues.length} Updates
+              {issues.length} {isFetching ? 'Loading...' : 'Updates'}
             </span>
           </div>
+
+          <FilterBar {...filterProps} />
 
           <div className="space-y-5 pb-10">
             {issues.length === 0 ? (
               <div className="text-center py-16 bg-white rounded-3xl border border-dashed border-slate-300">
                 <span className="text-4xl block mb-3">🌿</span>
-                <p className="text-slate-500 font-bold">All clear!</p>
-                <p className="text-slate-400 text-sm mt-1">No issues reported in your area.</p>
+                <p className="text-slate-500 font-bold">No matching issues</p>
+                <p className="text-slate-400 text-sm mt-1">Try adjusting your filters or report a new issue.</p>
               </div>
             ) : (
               issues.map((issue) => (
-                <div 
-                  key={issue.id} 
+                <div
+                  key={issue.id}
                   onClick={() => setSelectedPosition([issue.latitude, issue.longitude])}
                   className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 hover:border-blue-300 hover:shadow-md transition-all cursor-pointer group"
                 >
@@ -77,71 +148,106 @@ const CitizenView = ({ issues, analytics, selectedPosition, setSelectedPosition,
                     <span className="bg-slate-100 text-slate-700 px-2.5 py-1 rounded text-[10px] font-black uppercase tracking-wider">
                       {issue.category}
                     </span>
-                    <span className={`px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded ${
-                      issue.status === 'Resolved' ? 'bg-green-100 text-green-700' :
-                      issue.status === 'In Progress' ? 'bg-blue-100 text-blue-700' :
-                      'bg-yellow-100 text-yellow-700'
-                    }`}>
+                    <span
+                      className={`px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded ${
+                        issue.status === 'Resolved'
+                          ? 'bg-green-100 text-green-700'
+                          : issue.status === 'In Progress'
+                            ? 'bg-blue-100 text-blue-700'
+                            : 'bg-yellow-100 text-yellow-700'
+                      }`}
+                    >
                       {issue.status}
                     </span>
                   </div>
-                  
+
                   <h3 className="font-bold text-slate-900 text-lg group-hover:text-blue-600 transition-colors">
                     {issue.title}
                   </h3>
-                  <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                    {issue.description}
-                  </p>
-                  
+                  <p className="text-sm text-slate-600 mt-2 leading-relaxed">{issue.description}</p>
+
                   {issue.image_url && (
                     <div className="mt-4 rounded-xl overflow-hidden h-48 w-full bg-slate-100 border border-slate-200">
-                      <img src={issue.image_url} alt="Evidence" className="object-cover h-full w-full hover:scale-105 transition-transform duration-500" />
+                      <img
+                        src={issue.image_url}
+                        alt="Evidence"
+                        className="object-cover h-full w-full hover:scale-105 transition-transform duration-500"
+                      />
                     </div>
                   )}
-                  
-                  <div className="mt-5 flex justify-between items-center pt-4 border-t border-slate-100">
-                    <p className="text-xs font-medium text-slate-400 flex items-center group-hover:text-blue-500 transition-colors">
-                      <span className="mr-1.5">📍</span> View location
+
+                  <div className="mt-5 flex justify-between items-center pt-4 border-t border-slate-100 gap-2">
+                    <p className="text-xs font-medium text-slate-500 flex items-center group-hover:text-blue-500 transition-colors truncate">
+                      <span className="mr-1.5">📍</span>
+                      {issue.landmark ? issue.landmark : 'View location'}
                     </p>
-                    
-                    <button 
-                      onClick={(e) => { e.stopPropagation(); handleUpvote(issue.id); }}
-                      className="flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-blue-600 bg-slate-50 hover:bg-blue-50 border border-slate-200 px-3 py-1.5 rounded-lg transition-all"
+
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleUpvote(issue.id);
+                      }}
+                      className={`flex items-center gap-1.5 text-xs font-bold border px-3 py-1.5 rounded-lg transition-all shrink-0 ${
+                        issue.has_upvoted
+                          ? 'text-blue-700 bg-blue-50 border-blue-300'
+                          : 'text-slate-500 hover:text-blue-600 bg-slate-50 hover:bg-blue-50 border-slate-200'
+                      }`}
                     >
-                      <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
+                      <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                        <path
+                          fillRule="evenodd"
+                          d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z"
+                          clipRule="evenodd"
+                        />
+                      </svg>
                       {issue.upvote_count}
                     </button>
                   </div>
                 </div>
               ))
             )}
+
+            {hasMore && (
+              <button
+                type="button"
+                onClick={onLoadMore}
+                className="w-full py-2.5 text-sm font-bold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition"
+              >
+                Load More Reports
+              </button>
+            )}
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Interactive Map Widget */}
+        {/* RIGHT COLUMN */}
         <div className="lg:col-span-4">
-          <div className="sticky top-8 bg-white rounded-2xl shadow-sm border border-slate-200 p-4 h-[500px] flex flex-col">
+          <div className="sticky top-8 bg-white rounded-2xl shadow-sm border border-slate-200 p-4 h-[520px] flex flex-col">
             <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-3 px-1">Location Radar</h3>
             <div className="flex-1 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 relative">
               <MapWidget issues={issues} selectedPosition={selectedPosition} />
             </div>
-            <p className="text-[10px] text-center text-slate-400 mt-3 font-medium">Click any feed item to zoom to its location.</p>
+            <p className="text-[10px] text-center text-slate-400 mt-3 font-medium">
+              Markers are clustered by area. Click any feed item to zoom to its location.
+            </p>
           </div>
         </div>
-
       </div>
     </div>
   );
 };
 
-// ==========================================
-// 2. AUTHORITY VIEW (Dashboard Layout)
-// ==========================================
-const AuthorityView = ({ issues, analytics, handleStatusChange, selectedPosition, setSelectedPosition }) => (
+const AuthorityView = ({
+  issues,
+  analytics,
+  handleStatusChange,
+  selectedPosition,
+  setSelectedPosition,
+  filterProps,
+  hasMore,
+  onLoadMore,
+}) => (
   <div className="flex-1 overflow-y-auto bg-[#F8FAFC] p-4 lg:p-8">
-    <div className="max-w-[1600px] mx-auto space-y-8">
-      
-      {/* Top Section: Dashboard Header & Stats */}
+    <div className="max-w-[1600px] mx-auto space-y-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-end mb-2">
         <div>
           <h2 className="text-3xl font-black text-slate-800 tracking-tight">Authority Workspace</h2>
@@ -177,10 +283,9 @@ const AuthorityView = ({ issues, analytics, handleStatusChange, selectedPosition
         </div>
       )}
 
-      {/* Main Grid: Map & Table Side-by-Side */}
+      <FilterBar {...filterProps} />
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        
-        {/* Left Column: Compact Map */}
         <div className="lg:col-span-4">
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 h-[600px] flex flex-col sticky top-8">
             <h3 className="text-sm font-bold text-slate-800 mb-3 px-1">Live Locator</h3>
@@ -190,11 +295,19 @@ const AuthorityView = ({ issues, analytics, handleStatusChange, selectedPosition
           </div>
         </div>
 
-        {/* Right Column: Triage Table */}
         <div className="lg:col-span-8">
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col h-[600px]">
-            <div className="p-5 border-b border-slate-200 bg-white/80 backdrop-blur-sm z-10">
+            <div className="p-5 border-b border-slate-200 bg-white/80 backdrop-blur-sm z-10 flex items-center justify-between">
               <h3 className="text-lg font-bold text-slate-800">Triage Queue</h3>
+              {hasMore && (
+                <button
+                  type="button"
+                  onClick={onLoadMore}
+                  className="text-xs font-bold text-blue-600 hover:underline"
+                >
+                  Load More
+                </button>
+              )}
             </div>
             <div className="overflow-y-auto flex-1 custom-scrollbar">
               <table className="w-full text-left border-collapse table-fixed">
@@ -209,23 +322,41 @@ const AuthorityView = ({ issues, analytics, handleStatusChange, selectedPosition
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {issues.length === 0 ? (
-                    <tr><td colSpan="5" className="p-12 text-center text-slate-500 font-medium">Queue is empty.</td></tr>
+                    <tr>
+                      <td colSpan="5" className="p-12 text-center text-slate-500 font-medium">
+                        Queue is empty.
+                      </td>
+                    </tr>
                   ) : (
-                    issues.map(issue => (
-                      <tr 
-                        key={issue.id} 
+                    issues.map((issue) => (
+                      <tr
+                        key={issue.id}
                         onClick={() => setSelectedPosition([issue.latitude, issue.longitude])}
                         className="hover:bg-slate-50 cursor-pointer transition-colors group"
                       >
                         <td className="p-4">
-                          <p className="font-bold text-slate-800 truncate group-hover:text-blue-600 transition-colors">{issue.title}</p>
+                          <p className="font-bold text-slate-800 truncate group-hover:text-blue-600 transition-colors">
+                            {issue.title}
+                          </p>
                           <p className="text-xs text-slate-500 line-clamp-2 mt-1">{issue.description}</p>
+                          {issue.landmark && (
+                            <p className="text-[11px] text-slate-400 mt-1 truncate">📍 {issue.landmark}</p>
+                          )}
                         </td>
-                        
+
                         <td className="p-4 text-center" onClick={(e) => e.stopPropagation()}>
                           {issue.image_url ? (
-                            <a href={issue.image_url} target="_blank" rel="noopener noreferrer" className="inline-block hover:opacity-80 transition-opacity">
-                              <img src={issue.image_url} alt="Evidence" className="h-10 w-10 object-cover rounded-lg border border-slate-200 shadow-sm mx-auto" />
+                            <a
+                              href={issue.image_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-block hover:opacity-80 transition-opacity"
+                            >
+                              <img
+                                src={issue.image_url}
+                                alt="Evidence"
+                                className="h-10 w-10 object-cover rounded-lg border border-slate-200 shadow-sm mx-auto"
+                              />
                             </a>
                           ) : (
                             <span className="text-xs text-slate-400 italic">None</span>
@@ -233,28 +364,40 @@ const AuthorityView = ({ issues, analytics, handleStatusChange, selectedPosition
                         </td>
 
                         <td className="p-4">
-                          <span className="bg-slate-100 text-slate-600 px-2 py-1 rounded text-[10px] font-bold block truncate">{issue.category}</span>
+                          <span className="bg-slate-100 text-slate-600 px-2 py-1 rounded text-[10px] font-bold block truncate">
+                            {issue.category}
+                          </span>
                         </td>
-                        
+
                         <td className="p-4">
-                          <span className={`px-2 py-1 text-[10px] font-black uppercase tracking-wider rounded inline-block ${
-                            issue.status === 'Resolved' ? 'bg-green-100 text-green-700' :
-                            issue.status === 'In Progress' ? 'bg-blue-100 text-blue-700' :
-                            'bg-yellow-100 text-yellow-700'
-                          }`}>
+                          <span
+                            className={`px-2 py-1 text-[10px] font-black uppercase tracking-wider rounded inline-block ${
+                              issue.status === 'Resolved'
+                                ? 'bg-green-100 text-green-700'
+                                : issue.status === 'In Progress'
+                                  ? 'bg-blue-100 text-blue-700'
+                                  : 'bg-yellow-100 text-yellow-700'
+                            }`}
+                          >
                             {issue.status}
                           </span>
                         </td>
-                        
+
                         <td className="p-4" onClick={(e) => e.stopPropagation()}>
                           <div className="flex justify-end gap-2">
                             {issue.status === 'Reported' && (
-                              <button onClick={() => handleStatusChange(issue.id, 'In Progress')} className="bg-yellow-50 hover:bg-yellow-100 text-yellow-700 border border-yellow-200 px-3 py-1.5 rounded-lg text-xs font-bold transition-all hover:shadow-sm whitespace-nowrap">
+                              <button
+                                onClick={() => handleStatusChange(issue.id, 'In Progress')}
+                                className="bg-yellow-50 hover:bg-yellow-100 text-yellow-700 border border-yellow-200 px-3 py-1.5 rounded-lg text-xs font-bold transition-all hover:shadow-sm whitespace-nowrap"
+                              >
                                 Start Work
                               </button>
                             )}
                             {issue.status !== 'Resolved' && (
-                              <button onClick={() => handleStatusChange(issue.id, 'Resolved')} className="bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 px-3 py-1.5 rounded-lg text-xs font-bold transition-all hover:shadow-sm whitespace-nowrap">
+                              <button
+                                onClick={() => handleStatusChange(issue.id, 'Resolved')}
+                                className="bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 px-3 py-1.5 rounded-lg text-xs font-bold transition-all hover:shadow-sm whitespace-nowrap"
+                              >
                                 Resolve
                               </button>
                             )}
@@ -268,131 +411,152 @@ const AuthorityView = ({ issues, analytics, handleStatusChange, selectedPosition
             </div>
           </div>
         </div>
-
       </div>
     </div>
   </div>
 );
 
-// ==========================================
-// 3. MAIN DASHBOARD CONTAINER
-// ==========================================
 const Dashboard = () => {
   const { user, logout } = useContext(AuthContext);
-  
-  const [issues, setIssues] = useState([]);
+  const queryClient = useQueryClient();
+
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [analytics, setAnalytics] = useState(null);
   const [selectedPosition, setSelectedPosition] = useState(null);
 
-  const fetchIssues = useCallback(async () => {
-    try {
-      const response = await api.get('/issues/fetch'); 
-      setIssues(response.data);
-    } catch (error) {
-      console.error("Failed to fetch issues:", error);
-    }
-  }, []);
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [sort, setSort] = useState('upvotes');
+  const [limit, setLimit] = useState(25);
 
-  const fetchAnalytics = useCallback(async () => {
-    try {
-      const response = await api.get('/analytics/summary'); 
-      setAnalytics(response.data);
-    } catch (error) {
-      console.error("Failed to fetch analytics:", error);
-    }
-  }, []);
+  const { data: issues = [], isFetching } = useQuery({
+    queryKey: ['issues', { search, category, statusFilter, sort, limit }],
+    queryFn: async () => {
+      const params = { limit, sort };
+      if (category !== 'All') params.category = category;
+      if (statusFilter !== 'All') params.status = statusFilter;
+      if (search.trim()) params.search = search.trim();
+      const response = await api.get('/issues/fetch', { params });
+      return response.data;
+    },
+  });
+
+  const { data: analytics = null } = useQuery({
+    queryKey: ['analytics'],
+    queryFn: async () => {
+      const response = await api.get('/analytics/summary');
+      return response.data;
+    },
+  });
+
+  const upvoteMutation = useMutation({
+    mutationFn: (issueId) => api.post(`/issues/${issueId}/upvote`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['issues'] });
+    },
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: ({ issueId, newStatus }) => api.patch(`/issues/${issueId}/status`, { status: newStatus }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['issues'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
+    },
+    onError: (error) => {
+      alert(error.response?.data?.detail || 'Failed to update status.');
+    },
+  });
 
   const refreshDashboard = () => {
-    fetchIssues();
-    fetchAnalytics();
+    queryClient.invalidateQueries({ queryKey: ['issues'] });
+    queryClient.invalidateQueries({ queryKey: ['analytics'] });
   };
 
-  const handleUpvote = async (issueId) => {
-    try {
-      const response = await api.post(`/issues/${issueId}/upvote`);
-      const updatedIssue = response.data;
-      setIssues((prev) => prev.map((issue) => issue.id === issueId ? updatedIssue : issue));
-    } catch (error) {
-      console.error("Failed to upvote:", error);
-    }
+  const filterProps = {
+    search,
+    setSearch,
+    category,
+    setCategory,
+    statusFilter,
+    setStatusFilter,
+    sort,
+    setSort,
   };
 
-  const handleStatusChange = async (issueId, newStatus) => {
-    try {
-      const response = await api.patch(`/issues/${issueId}/status`, { status: newStatus });
-      const updatedIssue = response.data;
-      setIssues((prev) => prev.map((issue) => issue.id === issueId ? updatedIssue : issue));
-      fetchAnalytics();
-    } catch (error) {
-      alert(error.response?.data?.detail || "Failed to update status.");
-    }
-  };
-
-  useEffect(() => {
-    fetchIssues();
-    fetchAnalytics();
-  }, [fetchIssues, fetchAnalytics]); 
+  const hasMore = issues.length >= limit && limit < 100;
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#F8FAFC] overflow-hidden font-sans">
-      
-      {/* Universal Header */}
       <header className="bg-slate-900 text-white px-6 py-4 flex justify-between items-center z-20 shadow-md">
         <div className="flex items-center gap-4">
           <h1 className="text-2xl font-black tracking-tight text-white">CivicLens</h1>
           {user?.is_authority && (
-            <span className="bg-blue-600 text-white text-[10px] uppercase font-black px-2.5 py-1 rounded-md tracking-widest whitespace-nowrap">Authority</span>
+            <span className="bg-blue-600 text-white text-[10px] uppercase font-black px-2.5 py-1 rounded-md tracking-widest whitespace-nowrap">
+              Authority
+            </span>
           )}
         </div>
-        
+
         <div className="flex items-center gap-5">
-          <Link 
-            to="/analytics" 
+          <Link
+            to="/analytics"
             className="flex items-center gap-2 text-slate-300 hover:text-white text-sm font-bold transition-colors whitespace-nowrap"
           >
             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+              />
             </svg>
             Data Portal
           </Link>
 
-          <div className="h-5 w-px bg-slate-700 hidden sm:block"></div>
+          <div className="h-5 w-px bg-slate-700 hidden sm:block" />
 
           <span className="font-bold hidden sm:block text-slate-300 text-sm whitespace-nowrap">
             {user?.full_name}
           </span>
-          <button onClick={logout} className="bg-slate-800 hover:bg-red-500 text-slate-200 hover:text-white px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap">
+          <button
+            onClick={logout}
+            className="bg-slate-800 hover:bg-red-500 text-slate-200 hover:text-white px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap"
+          >
             Sign Out
           </button>
         </div>
       </header>
 
-      {/* Main Content Router */}
       {user?.is_authority ? (
-        <AuthorityView 
-          issues={issues} 
-          analytics={analytics} 
-          handleStatusChange={handleStatusChange} 
+        <AuthorityView
+          issues={issues}
+          analytics={analytics}
+          handleStatusChange={(issueId, newStatus) => statusMutation.mutate({ issueId, newStatus })}
           selectedPosition={selectedPosition}
           setSelectedPosition={setSelectedPosition}
+          filterProps={filterProps}
+          hasMore={hasMore}
+          onLoadMore={() => setLimit((prev) => Math.min(100, prev + 25))}
         />
       ) : (
-        <CitizenView 
+        <CitizenView
           issues={issues}
           analytics={analytics}
           selectedPosition={selectedPosition}
           setSelectedPosition={setSelectedPosition}
-          handleUpvote={handleUpvote}
+          handleUpvote={(issueId) => upvoteMutation.mutate(issueId)}
           setIsModalOpen={setIsModalOpen}
+          filterProps={filterProps}
+          hasMore={hasMore}
+          onLoadMore={() => setLimit((prev) => Math.min(100, prev + 25))}
+          isFetching={isFetching}
         />
       )}
 
-      {/* Global Modals */}
-      <ReportModal 
-        isOpen={isModalOpen} 
-        onClose={() => setIsModalOpen(false)} 
-        onIssueReported={refreshDashboard} 
+      <ReportModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        onIssueReported={refreshDashboard}
       />
     </div>
   );

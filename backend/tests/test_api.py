@@ -1,0 +1,151 @@
+def _register_and_login(client, email, full_name, password="Password123!", authority_secret=None):
+    reg_payload = {
+        "email": email,
+        "full_name": full_name,
+        "password": password,
+        "authority_secret": authority_secret,
+    }
+    res = client.post("/users/register", json=reg_payload)
+    assert res.status_code == 201, res.text
+
+    login_res = client.post("/users/login", json={"email": email, "password": password})
+    assert login_res.status_code == 200, login_res.text
+    token = login_res.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_user_me_returns_full_profile(client):
+    headers = _register_and_login(client, "citizen@example.com", "Asha Devi")
+    me_res = client.get("/users/me", headers=headers)
+    assert me_res.status_code == 200
+    user = me_res.json()["user"]
+    assert user["email"] == "citizen@example.com"
+    assert user["full_name"] == "Asha Devi"
+    assert user["is_authority"] is False
+
+
+def test_create_upvote_search_and_authority_status(client):
+    citizen_headers = _register_and_login(client, "c1@example.com", "Citizen One")
+    authority_headers = _register_and_login(
+        client, "auth@example.com", "Official One", authority_secret="TEST_ADMIN_KEY"
+    )
+
+    create_res = client.post(
+        "/issues/create",
+        headers=citizen_headers,
+        json={
+            "title": "Deep pothole near Gandhi Maidan",
+            "description": "Large waterlogged pothole blocking two-wheelers.",
+            "category": "Road",
+            "latitude": 25.6150,
+            "longitude": 85.1410,
+            "landmark": "Gandhi Maidan Gate 4",
+        },
+    )
+    assert create_res.status_code == 201, create_res.text
+    issue = create_res.json()
+    issue_id = issue["id"]
+    assert issue["upvote_count"] == 0
+    assert issue["has_upvoted"] is False
+
+    # Upvote toggles on and off
+    up1 = client.post(f"/issues/{issue_id}/upvote", headers=citizen_headers)
+    assert up1.status_code == 200
+    assert up1.json()["upvote_count"] == 1
+    assert up1.json()["has_upvoted"] is True
+
+    up2 = client.post(f"/issues/{issue_id}/upvote", headers=citizen_headers)
+    assert up2.status_code == 200
+    assert up2.json()["upvote_count"] == 0
+    assert up2.json()["has_upvoted"] is False
+
+    # Search filter works
+    search_res = client.get("/issues/fetch?search=Gandhi", headers=citizen_headers)
+    assert search_res.status_code == 200
+    assert len(search_res.json()) == 1
+
+    # Citizen cannot change status
+    forbidden = client.patch(
+        f"/issues/{issue_id}/status",
+        headers=citizen_headers,
+        json={"status": "Resolved"},
+    )
+    assert forbidden.status_code == 403
+
+    # Authority can change status
+    resolved = client.patch(
+        f"/issues/{issue_id}/status",
+        headers=authority_headers,
+        json={"status": "Resolved"},
+    )
+    assert resolved.status_code == 200
+    assert resolved.json()["status"] == "Resolved"
+
+
+def test_duplicate_detection_finds_nearby_open_issue(client):
+    headers = _register_and_login(client, "dup@example.com", "Reporter")
+
+    client.post(
+        "/issues/create",
+        headers=headers,
+        json={
+            "title": "Broken streetlight near Main Road",
+            "description": "Streetlight pole is dark at night near the crossing.",
+            "category": "Electricity",
+            "latitude": 25.5358,
+            "longitude": 84.8511,
+            "landmark": "Main Crossing",
+        },
+    )
+
+    dup_res = client.post(
+        "/issues/check-duplicates",
+        headers=headers,
+        json={
+            "title": "Streetlight not working on Main Road",
+            "description": "Pole is dark at night near crossing.",
+            "category": "Electricity",
+            "latitude": 25.5361,
+            "longitude": 84.8513,
+            "radius_meters": 250.0,
+        },
+    )
+    assert dup_res.status_code == 200, dup_res.text
+    dups = dup_res.json()["duplicates"]
+    assert len(dups) == 1
+    assert dups[0]["distance_meters"] < 100.0
+
+
+def test_upload_image_requires_auth(client):
+    res = client.post("/issues/upload-image", files={"file": ("test.png", b"123", "image/png")})
+    assert res.status_code in (401, 403)
+
+
+def test_rate_limit_blocks_excessive_issue_creation(client):
+    headers = _register_and_login(client, "spam@example.com", "Spammer")
+    for idx in range(5):
+        res = client.post(
+            "/issues/create",
+            headers=headers,
+            json={
+                "title": f"Issue {idx}",
+                "description": "Testing rate limit",
+                "category": "Road",
+                "latitude": 25.53 + idx * 0.01,
+                "longitude": 84.85,
+            },
+        )
+        assert res.status_code == 201
+
+    blocked = client.post(
+        "/issues/create",
+        headers=headers,
+        json={
+            "title": "Issue 6",
+            "description": "Should be rate limited",
+            "category": "Road",
+            "latitude": 25.60,
+            "longitude": 84.85,
+        },
+    )
+    assert blocked.status_code == 429

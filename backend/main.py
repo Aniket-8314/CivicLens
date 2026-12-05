@@ -2,15 +2,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import models
 from database import engine
-from routers import issues,users,analytics
-import os
-from fastapi.staticfiles import StaticFiles
+from routers import issues, users, analytics
 
-os.makedirs("uploads", exist_ok=True)
 models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="CivicLens API", version="1.0.0")
-app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[

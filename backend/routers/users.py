@@ -61,5 +61,8 @@ def login_user(user_credentials:schemas.UserLogin,db:Session=Depends(get_db)):
     return {"access_token":access_token,"token_type":"bearer"}
 
 @router.get("/me")
-def get_me(user=Depends(auth.get_current_user)):
-    return {"user": user}
+def get_me(current_user=Depends(auth.get_current_user), db: Session = Depends(get_db)):
+    user = db.query(models.User).filter(models.User.id == int(current_user["sub"])).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return {"user": schemas.UserResponse.model_validate(user)}

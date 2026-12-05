@@ -1,55 +1,96 @@
 import React, { useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
+import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import L from 'leaflet';
-import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
-import markerIcon from 'leaflet/dist/images/marker-icon.png';
-import markerShadow from 'leaflet/dist/images/marker-shadow.png';
+import 'leaflet.markercluster';
 
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconUrl: markerIcon,
-  iconRetinaUrl: markerIcon2x,
-  shadowUrl: markerShadow,
-});
+const STATUS_COLORS = {
+  Resolved: '#16a34a',
+  'In Progress': '#2563eb',
+  Reported: '#e11d48',
+};
 
-// NEW: The invisible component that controls the camera
+const createStatusIcon = (status) => {
+  const color = STATUS_COLORS[status] || '#e11d48';
+  return L.divIcon({
+    className: 'civiclens-marker',
+    html: `<span style="display:block;width:18px;height:18px;border-radius:9999px;background:${color};border:3px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></span>`,
+    iconSize: [18, 18],
+    iconAnchor: [9, 9],
+    popupAnchor: [0, -10],
+  });
+};
+
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
 const FlyToLocation = ({ position }) => {
-  const map = useMap(); // Grabs the map instance
-  
+  const map = useMap();
+
   useEffect(() => {
     if (position) {
-      // flyTo takes the coordinates and the zoom level (16 is nice and close)
       map.flyTo(position, 16, { animate: true, duration: 1.5 });
     }
   }, [position, map]);
 
-  return null; // It doesn't draw anything on the screen
+  return null;
 };
 
-// We now accept 'selectedPosition' from the Dashboard
+const ClusteredMarkers = ({ issues }) => {
+  const map = useMap();
+
+  useEffect(() => {
+    const clusterGroup = L.markerClusterGroup({
+      showCoverageOnHover: false,
+      maxClusterRadius: 45,
+    });
+
+    issues.forEach((issue) => {
+      const marker = L.marker([issue.latitude, issue.longitude], {
+        icon: createStatusIcon(issue.status),
+      });
+
+      const landmarkLine = issue.landmark
+        ? `<div style="font-size:11px;color:#64748b;margin-top:2px;">📍 ${escapeHtml(issue.landmark)}</div>`
+        : '';
+
+      marker.bindPopup(
+        `<div style="min-width:160px;">
+          <div style="font-weight:700;color:#1e293b;font-size:13px;">${escapeHtml(issue.title)}</div>
+          <div style="font-size:11px;color:#475569;margin-top:2px;">${escapeHtml(issue.category)} · <b>${escapeHtml(issue.status)}</b></div>
+          ${landmarkLine}
+          <div style="font-size:11px;color:#2563eb;font-weight:600;margin-top:4px;">▲ ${issue.upvote_count} upvotes</div>
+        </div>`,
+      );
+
+      clusterGroup.addLayer(marker);
+    });
+
+    map.addLayer(clusterGroup);
+    return () => {
+      map.removeLayer(clusterGroup);
+    };
+  }, [issues, map]);
+
+  return null;
+};
+
 const MapWidget = ({ issues = [], selectedPosition }) => {
   const centerPosition = [25.5358, 84.8511];
 
   return (
-    <MapContainer center={centerPosition} zoom={14} className="h-full w-full z-0">
+    <MapContainer center={centerPosition} zoom={13} className="h-full w-full z-0">
       <TileLayer
-        attribution='&copy; OpenStreetMap contributors'
+        attribution="&copy; OpenStreetMap contributors"
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
-      
-      {/* Mount our invisible camera controller */}
       <FlyToLocation position={selectedPosition} />
-      
-      {issues.map((issue) => (
-        <Marker key={issue.id} position={[issue.latitude, issue.longitude]}>
-          <Popup>
-            <div className="font-bold text-blue-600">{issue.title}</div>
-            <div className="text-sm">{issue.category} - {issue.status}</div>
-          </Popup>
-        </Marker>
-      ))}
-
+      <ClusteredMarkers issues={issues} />
     </MapContainer>
   );
 };
