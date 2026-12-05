@@ -193,8 +193,8 @@ const IssueDetailModal = ({ issue, user, onClose, onUpdated }) => {
           </div>
         )}
 
-        {/* Authority Status & Proof-of-Fix Form */}
-        {user?.is_authority && (
+        {/* Authority / Assigned Field Worker Status & Proof-of-Fix Form */}
+        {(user?.is_authority || (user?.role === 'field_worker' && issue.assigned_to_id === user?.id)) && (
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
             <h3 className="text-xs font-black uppercase tracking-wider text-slate-500">Authority Update</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

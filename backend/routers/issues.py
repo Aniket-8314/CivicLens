@@ -1,11 +1,14 @@
+import csv
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
+import io
 import math
 import re
 import uuid
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -24,6 +27,12 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
 RATE_LIMIT_WINDOW_MINUTES = 10
 MAX_ISSUES_PER_WINDOW = 5
 MAX_UPLOADS_PER_WINDOW = 10
+SLA_TARGET_HOURS = {
+    "Electricity": 24,
+    "Water": 48,
+    "Sanitation": 48,
+    "Road": 72,
+}
 
 
 def _enforce_rate_limit(db: Session, key: str, max_hits: int, window_minutes: int = RATE_LIMIT_WINDOW_MINUTES) -> None:
@@ -86,10 +95,17 @@ def _serialize_issues(issues: List[models.Issue], db: Session, current_user: Opt
         )
         upvoted_ids = {row[0] for row in rows}
 
+    now = datetime.now(timezone.utc)
     results = []
     for issue in issues:
         item = schemas.IssueResponse.model_validate(issue)
         item.has_upvoted = issue.id in upvoted_ids
+        item.assigned_to_name = issue.assigned_to.full_name if issue.assigned_to else None
+        if issue.sla_due_at is not None and issue.status != models.IssueStatus.RESOLVED:
+            due = issue.sla_due_at if issue.sla_due_at.tzinfo else issue.sla_due_at.replace(tzinfo=timezone.utc)
+            item.is_overdue = due < now
+        else:
+            item.is_overdue = False
         results.append(item)
     return results
 
@@ -140,9 +156,14 @@ def create_issue(
         location_context=issue_data.get("location_context", "General"),
     )
 
+    now = datetime.now(timezone.utc)
+    cat_key = issue_data["category"].value if hasattr(issue_data["category"], "value") else str(issue_data["category"])
+    sla_hours = SLA_TARGET_HOURS.get(cat_key, 72)
+
     new_issue = models.Issue(
         **issue_data,
         priority_score=initial_priority,
+        sla_due_at=now + timedelta(hours=sla_hours),
         reporter_id=user_id,
     )
 
@@ -272,10 +293,14 @@ def get_issues(
     issue_status: Optional[models.IssueStatus] = Query(None, alias="status"),
     search: Optional[str] = Query(None, description="Search title, description, or landmark"),
     sort: str = Query("upvotes", pattern="^(upvotes|newest|priority)$"),
+    assigned_to_me: bool = Query(False, description="Filter issues assigned to current user"),
     db: Session = Depends(get_db),
     current_user: Optional[dict] = Depends(auth.get_optional_current_user),
 ):
     query = db.query(models.Issue)
+
+    if assigned_to_me and current_user:
+        query = query.filter(models.Issue.assigned_to_id == int(current_user["sub"]))
 
     if category:
         query = query.filter(models.Issue.category == category)
@@ -304,6 +329,42 @@ def get_issues(
     return _serialize_issues(issues, db, current_user)
 
 
+@router.get("/export/csv")
+def export_issues_csv(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(auth.get_current_user),
+):
+    if not current_user.get("is_authority"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Authority access required")
+
+    issues = db.query(models.Issue).order_by(models.Issue.priority_score.desc(), models.Issue.created_at.desc()).all()
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["ID", "Title", "Category", "Status", "Severity", "Priority", "Upvotes", "Landmark", "Assigned To", "SLA Due", "Created At"])
+
+    for issue in issues:
+        writer.writerow([
+            issue.id,
+            issue.title,
+            issue.category.value if hasattr(issue.category, "value") else issue.category,
+            issue.status.value if hasattr(issue.status, "value") else issue.status,
+            issue.severity,
+            issue.priority_score,
+            issue.upvote_count,
+            issue.landmark or "",
+            issue.assigned_to.full_name if issue.assigned_to else "",
+            issue.sla_due_at.isoformat() if issue.sla_due_at else "",
+            issue.created_at.isoformat() if issue.created_at else "",
+        ])
+
+    buffer.seek(0)
+    return StreamingResponse(
+        iter([buffer.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=civiclens-issues.csv"},
+    )
+
+
 @router.get("/{issue_id}", response_model=schemas.IssueResponse)
 def get_single_issue(
     issue_id: int,
@@ -316,6 +377,52 @@ def get_single_issue(
     return _serialize_issues([issue], db, current_user)[0]
 
 
+@router.patch("/{issue_id}/assign", response_model=schemas.IssueResponse)
+def assign_issue(
+    issue_id: int,
+    payload: schemas.IssueAssignRequest,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(auth.get_current_user),
+):
+    if not current_user.get("is_authority"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Authority access required")
+
+    issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
+    if not issue:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+
+    assignee_name = "Unassigned"
+    if payload.assigned_to_id is not None:
+        assignee = db.query(models.User).filter(models.User.id == payload.assigned_to_id).first()
+        if not assignee:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assignee user not found")
+        assignee_name = assignee.full_name
+
+    issue.assigned_to_id = payload.assigned_to_id
+    actor_id = int(current_user["sub"])
+    db.add(
+        models.IssueTimelineEvent(
+            issue_id=issue.id,
+            actor_id=actor_id,
+            old_status=issue.status.value,
+            new_status=issue.status.value,
+            note=f"Assigned to {assignee_name}." if payload.assigned_to_id else "Assignment cleared.",
+        )
+    )
+    db.add(
+        models.AuditLog(
+            actor_id=actor_id,
+            action="assign_issue",
+            target_type="issue",
+            target_id=issue.id,
+            details=f"assigned_to={assignee_name}",
+        )
+    )
+    db.commit()
+    db.refresh(issue)
+    return _serialize_issues([issue], db, current_user)[0]
+
+
 @router.patch("/{issue_id}/status", response_model=schemas.IssueResponse)
 def update_issue_status(
     issue_id: int,
@@ -323,15 +430,17 @@ def update_issue_status(
     db: Session = Depends(get_db),
     current_user: dict = Depends(auth.get_current_user),
 ):
-    if not current_user.get("is_authority"):
+    user_id = int(current_user["sub"])
+    issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
+    if not issue:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+
+    is_assigned_worker = current_user.get("role") == "field_worker" and issue.assigned_to_id == user_id
+    if not current_user.get("is_authority") and not is_assigned_worker:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You don't have permission to change issue status.",
         )
-
-    issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
-    if not issue:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
 
     old_status = issue.status.value
     issue.status = status_update.status
@@ -343,11 +452,20 @@ def update_issue_status(
     db.add(
         models.IssueTimelineEvent(
             issue_id=issue.id,
-            actor_id=int(current_user["sub"]),
+            actor_id=user_id,
             old_status=old_status,
             new_status=status_update.status.value,
             note=status_update.note,
             proof_image_url=status_update.proof_image_url,
+        )
+    )
+    db.add(
+        models.AuditLog(
+            actor_id=user_id,
+            action="update_status",
+            target_type="issue",
+            target_id=issue.id,
+            details=f"{old_status} -> {status_update.status.value}",
         )
     )
     db.commit()

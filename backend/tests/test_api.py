@@ -288,3 +288,85 @@ def test_ai_analyze_preview_priority_sort_and_weekly_digest(client):
     digest = digest_res.json()
     assert digest["total_new"] == 2
     assert "summary" in digest and len(digest["summary"]) > 10
+
+
+def test_field_worker_assignment_sla_csv_and_analytics(client):
+    citizen_headers = _register_and_login(client, "cit4@example.com", "Citizen Four")
+    authority_headers = _register_and_login(
+        client, "auth4@example.com", "Authority Four", authority_secret="TEST_ADMIN_KEY"
+    )
+    # Register field worker using staff secret + role="field_worker"
+    reg_fw = client.post(
+        "/users/register",
+        json={
+            "email": "fw@example.com",
+            "full_name": "Field Worker One",
+            "password": "Password123!",
+            "authority_secret": "TEST_ADMIN_KEY",
+            "role": "field_worker",
+        },
+    )
+    assert reg_fw.status_code == 201
+    fw_id = reg_fw.json()["id"]
+    assert reg_fw.json()["role"] == "field_worker"
+    assert reg_fw.json()["is_authority"] is False
+
+    fw_login = client.post("/users/login", json={"email": "fw@example.com", "password": "Password123!"})
+    fw_headers = {"Authorization": f"Bearer {fw_login.json()['access_token']}"}
+
+    # Citizen creates an Electricity issue (24h SLA)
+    create_res = client.post(
+        "/issues/create",
+        headers=citizen_headers,
+        json={
+            "title": "Transformer oil leak",
+            "description": "Oil dripping from pole transformer",
+            "category": "Electricity",
+            "severity": 5,
+            "latitude": 25.55,
+            "longitude": 84.85,
+            "landmark": "Boring Road",
+        },
+    )
+    assert create_res.status_code == 201
+    issue_id = create_res.json()["id"]
+    assert create_res.json()["sla_due_at"] is not None
+
+    # Authority lists field workers and assigns issue
+    workers_res = client.get("/users/field-workers", headers=authority_headers)
+    assert workers_res.status_code == 200
+    assert any(w["id"] == fw_id for w in workers_res.json())
+
+    assign_res = client.patch(
+        f"/issues/{issue_id}/assign",
+        headers=authority_headers,
+        json={"assigned_to_id": fw_id},
+    )
+    assert assign_res.status_code == 200
+    assert assign_res.json()["assigned_to_name"] == "Field Worker One"
+
+    # Field worker sees it in assigned_to_me and can resolve it
+    fw_queue = client.get("/issues/fetch?assigned_to_me=true", headers=fw_headers)
+    assert fw_queue.status_code == 200
+    assert len(fw_queue.json()) == 1
+
+    resolve_res = client.patch(
+        f"/issues/{issue_id}/status",
+        headers=fw_headers,
+        json={"status": "Resolved", "note": "Sealed transformer gasket"},
+    )
+    assert resolve_res.status_code == 200
+    assert resolve_res.json()["status"] == "Resolved"
+
+    # CSV export
+    csv_res = client.get("/issues/export/csv", headers=authority_headers)
+    assert csv_res.status_code == 200
+    assert "text/csv" in csv_res.headers["content-type"]
+    assert "Transformer oil leak" in csv_res.text
+
+    # Enhanced analytics summary
+    summary = client.get("/analytics/summary").json()
+    assert "avg_resolution_hours" in summary
+    assert "sla_compliance_pct" in summary
+    assert "daily_trends" in summary and len(summary["daily_trends"]) == 7
+    assert "heatmap_points" in summary and len(summary["heatmap_points"]) == 1

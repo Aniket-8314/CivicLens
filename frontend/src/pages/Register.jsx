@@ -9,7 +9,8 @@ const Register = () => {
   const [password, setPassword] = useState('');
   
   // NEW: State for the secret code
-  const [authoritySecret, setAuthoritySecret] = useState(''); 
+  const [authoritySecret, setAuthoritySecret] = useState('');
+  const [staffRole, setStaffRole] = useState('authority'); 
   
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -26,7 +27,8 @@ const Register = () => {
         full_name: fullName,
         email: email,
         password: password,
-        authority_secret: authoritySecret.trim() !== '' ? authoritySecret : null 
+        authority_secret: authoritySecret.trim() !== '' ? authoritySecret : null,
+        role: authoritySecret.trim() !== '' ? staffRole : null,
       };
 
       await api.post('/users/register', payload);
@@ -118,6 +120,16 @@ const Register = () => {
               className="w-full px-4 py-2 bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-slate-500 outline-none transition-all text-sm placeholder:text-slate-400"
               placeholder="Enter Authority Access Code"
             />
+            {authoritySecret.trim() !== '' && (
+              <select
+                value={staffRole}
+                onChange={(e) => setStaffRole(e.target.value)}
+                className="mt-2 w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-700"
+              >
+                <option value="authority">City Authority / Admin</option>
+                <option value="field_worker">Field Worker</option>
+              </select>
+            )}
             <p className="text-[10px] text-slate-400 mt-1">
               Leave blank if you are registering as a regular citizen.
             </p>

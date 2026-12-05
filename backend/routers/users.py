@@ -24,9 +24,14 @@ def register_user(user:schemas.UserCreate, db:Session = Depends(get_db)):
     
 
     is_auth_user = False
+    assigned_role = "citizen"
     if user.authority_secret:
         if user.authority_secret == ADMIN_KEY:
-            is_auth_user=True
+            requested_role = (user.role or "authority").strip().lower()
+            if requested_role not in ("authority", "field_worker", "admin"):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid staff role")
+            assigned_role = requested_role
+            is_auth_user = assigned_role in ("authority", "admin")
         else:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="Invalid authority secret code")
         
@@ -36,7 +41,8 @@ def register_user(user:schemas.UserCreate, db:Session = Depends(get_db)):
         email=user.email,
         hashed_password=hashed_password,
         full_name =user.full_name,
-        is_authority=is_auth_user
+        is_authority=is_auth_user,
+        role=assigned_role,
     )
 
     db.add(new_user)
@@ -53,8 +59,10 @@ def login_user(user_credentials:schemas.UserLogin,db:Session=Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail='Invalid credentials')
     
     access_token = auth.create_access_token(
-        data={"sub": str(user.id),
-            "is_authority": user.is_authority
+        data={
+            "sub": str(user.id),
+            "is_authority": user.is_authority,
+            "role": user.role,
         }
     )
 
@@ -66,3 +74,18 @@ def get_me(current_user=Depends(auth.get_current_user), db: Session = Depends(ge
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     return {"user": schemas.UserResponse.model_validate(user)}
+
+
+@router.get("/field-workers", response_model=List[schemas.UserResponse])
+def list_field_workers(
+    current_user=Depends(auth.get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not current_user.get("is_authority"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Authority access required")
+    return (
+        db.query(models.User)
+        .filter(models.User.role.in_(["field_worker", "authority", "admin"]))
+        .order_by(models.User.full_name.asc())
+        .all()
+    )

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useContext } from 'react';
 import { Link } from 'react-router-dom';
 import { AuthContext } from '../context/authContext';
 import api from '../services/api';
+import MapWidget from '../components/MapWidget';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
   PieChart, Pie, Cell, Legend 
@@ -95,35 +96,36 @@ const Analytics = () => {
         )}
 
         {/* Top KPI Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          
-          {/* Card 1: Total */}
-          <div className="bg-white rounded-xl p-6 shadow-sm border-l-4 border-l-blue-600 border-y border-r border-slate-200 flex justify-between items-center">
-            <div>
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Total Reports</p>
-              <p className="text-4xl font-black text-slate-900">{analytics.total}</p>
-            </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+          <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-l-blue-600 border-y border-r border-slate-200">
+            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Total Reports</p>
+            <p className="text-3xl font-black text-slate-900">{analytics.total}</p>
           </div>
 
-          {/* Card 2: Pending */}
-          <div className="bg-white rounded-xl p-6 shadow-sm border-l-4 border-l-yellow-500 border-y border-r border-slate-200 flex justify-between items-center">
-            <div>
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Pending Resolution</p>
-              <p className="text-4xl font-black text-slate-900">
-                {(analytics.by_status['Reported'] || 0) +
-                  (analytics.by_status['Acknowledged'] || 0) +
-                  (analytics.by_status['In Progress'] || 0) +
-                  (analytics.by_status['Reopened'] || 0)}
-              </p>
-            </div>
+          <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-l-yellow-500 border-y border-r border-slate-200">
+            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Pending</p>
+            <p className="text-3xl font-black text-slate-900">
+              {(analytics.by_status['Reported'] || 0) +
+                (analytics.by_status['Acknowledged'] || 0) +
+                (analytics.by_status['In Progress'] || 0) +
+                (analytics.by_status['Reopened'] || 0)}
+            </p>
           </div>
 
-          {/* Card 3: Resolved */}
-          <div className="bg-white rounded-xl p-6 shadow-sm border-l-4 border-l-green-500 border-y border-r border-slate-200 flex justify-between items-center">
-            <div>
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Recently Solved</p>
-              <p className="text-4xl font-black text-slate-900">{analytics.by_status['Resolved'] || 0}</p>
-            </div>
+          <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-l-green-500 border-y border-r border-slate-200">
+            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Resolved</p>
+            <p className="text-3xl font-black text-slate-900">{analytics.by_status['Resolved'] || 0}</p>
+          </div>
+
+          <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-l-indigo-500 border-y border-r border-slate-200">
+            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Avg Resolution</p>
+            <p className="text-3xl font-black text-slate-900">{analytics.avg_resolution_hours ?? 0}h</p>
+          </div>
+
+          <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-l-red-500 border-y border-r border-slate-200">
+            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">SLA Compliance</p>
+            <p className="text-3xl font-black text-slate-900">{analytics.sla_compliance_pct ?? 100}%</p>
+            <p className="text-[11px] text-red-600 font-semibold mt-0.5">{analytics.overdue_count ?? 0} overdue</p>
           </div>
         </div>
 
@@ -181,6 +183,33 @@ const Analytics = () => {
             </div>
           </div>
 
+        </div>
+
+        {/* Trends & Hotspot Heatmap */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
+          <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200">
+            <h3 className="text-lg font-bold text-slate-900 mb-6">7-Day Submitted vs Resolved</h3>
+            <div className="h-72 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={analytics.daily_trends || []} margin={{ top: 5, right: 20, left: -20, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                  <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="submitted" name="Submitted" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="resolved" name="Resolved" fill="#10b981" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200 flex flex-col">
+            <h3 className="text-lg font-bold text-slate-900 mb-4">Problem Hotspot Heatmap</h3>
+            <div className="h-72 rounded-xl overflow-hidden border border-slate-200">
+              <MapWidget showHeatmap heatmapPoints={analytics.heatmap_points || []} />
+            </div>
+          </div>
         </div>
       </main>
     </div>

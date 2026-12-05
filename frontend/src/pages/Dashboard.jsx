@@ -258,7 +258,10 @@ const CitizenView = ({
 const AuthorityView = ({
   issues,
   analytics,
+  fieldWorkers,
   handleStatusChange,
+  handleAssign,
+  handleExportCsv,
   selectedPosition,
   setSelectedPosition,
   onSelectIssue,
@@ -268,11 +271,18 @@ const AuthorityView = ({
 }) => (
   <div className="flex-1 overflow-y-auto bg-[#F8FAFC] p-4 lg:p-8">
     <div className="max-w-[1600px] mx-auto space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-end mb-2">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-end mb-2 gap-3">
         <div>
           <h2 className="text-3xl font-black text-slate-800 tracking-tight">Authority Workspace</h2>
-          <p className="text-slate-500 font-medium mt-1">Manage and resolve civic reports.</p>
+          <p className="text-slate-500 font-medium mt-1">Manage, assign, and resolve civic reports within SLA.</p>
         </div>
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          className="bg-slate-900 hover:bg-blue-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition"
+        >
+          Export CSV Report
+        </button>
       </div>
 
       {analytics && (
@@ -336,9 +346,10 @@ const AuthorityView = ({
               <table className="w-full text-left border-collapse table-fixed">
                 <thead className="sticky top-0 bg-slate-50 z-10 shadow-sm border-b border-slate-200">
                   <tr className="text-slate-400 text-[10px] font-black uppercase tracking-widest">
-                    <th className="p-4 w-1/3">Issue Details</th>
+                    <th className="p-4 w-1/4">Issue Details</th>
                     <th className="p-4 text-center w-20">Evidence</th>
-                    <th className="p-4 w-24">Category</th>
+                    <th className="p-4 w-32">Category / SLA</th>
+                    <th className="p-4 w-36">Assignee</th>
                     <th className="p-4 w-28">Status</th>
                     <th className="p-4 text-right w-48">Actions</th>
                   </tr>
@@ -346,7 +357,7 @@ const AuthorityView = ({
                 <tbody className="divide-y divide-slate-100">
                   {issues.length === 0 ? (
                     <tr>
-                      <td colSpan="5" className="p-12 text-center text-slate-500 font-medium">
+                      <td colSpan="6" className="p-12 text-center text-slate-500 font-medium">
                         Queue is empty.
                       </td>
                     </tr>
@@ -393,6 +404,28 @@ const AuthorityView = ({
                           <span className="text-[10px] font-bold text-indigo-600 mt-1 block">
                             Priority {Math.round(issue.priority_score || 0)} · Sev {issue.severity || 3}/5
                           </span>
+                          {issue.is_overdue && (
+                            <span className="inline-block mt-1 bg-red-100 text-red-700 text-[9px] font-black uppercase px-1.5 py-0.5 rounded">
+                              SLA Overdue
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="p-4" onClick={(e) => e.stopPropagation()}>
+                          <select
+                            value={issue.assigned_to_id || ''}
+                            onChange={(e) =>
+                              handleAssign(issue.id, e.target.value ? Number(e.target.value) : null)
+                            }
+                            className="w-full px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white text-slate-700"
+                          >
+                            <option value="">Unassigned</option>
+                            {fieldWorkers.map((fw) => (
+                              <option key={fw.id} value={fw.id}>
+                                {fw.full_name}
+                              </option>
+                            ))}
+                          </select>
                         </td>
 
                         <td className="p-4">
@@ -461,17 +494,28 @@ const Dashboard = () => {
   const [category, setCategory] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [sort, setSort] = useState(() => (user?.is_authority ? 'priority' : 'upvotes'));
+  const [assignedToMe, setAssignedToMe] = useState(false);
   const [limit, setLimit] = useState(25);
 
   const { data: issues = [], isFetching } = useQuery({
-    queryKey: ['issues', { search, category, statusFilter, sort, limit }],
+    queryKey: ['issues', { search, category, statusFilter, sort, assignedToMe, limit }],
     queryFn: async () => {
       const params = { limit, sort };
       if (category !== 'All') params.category = category;
       if (statusFilter !== 'All') params.status = statusFilter;
       if (search.trim()) params.search = search.trim();
+      if (assignedToMe) params.assigned_to_me = true;
       const response = await api.get('/issues/fetch', { params });
       return response.data;
+    },
+  });
+
+  const { data: fieldWorkers = [] } = useQuery({
+    queryKey: ['field-workers'],
+    enabled: Boolean(user?.is_authority),
+    queryFn: async () => {
+      const res = await api.get('/users/field-workers');
+      return res.data;
     },
   });
 
@@ -501,6 +545,33 @@ const Dashboard = () => {
     },
   });
 
+  const assignMutation = useMutation({
+    mutationFn: ({ issueId, assignedToId }) =>
+      api.patch(`/issues/${issueId}/assign`, { assigned_to_id: assignedToId }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['issues'] });
+    },
+    onError: (error) => {
+      alert(error.response?.data?.detail || 'Failed to assign issue.');
+    },
+  });
+
+  const handleExportCsv = async () => {
+    try {
+      const res = await api.get('/issues/export/csv', { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', 'civiclens-issues.csv');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      alert('Failed to export CSV.');
+    }
+  };
+
   const refreshDashboard = () => {
     queryClient.invalidateQueries({ queryKey: ['issues'] });
     queryClient.invalidateQueries({ queryKey: ['analytics'] });
@@ -528,6 +599,17 @@ const Dashboard = () => {
             <span className="bg-blue-600 text-white text-[10px] uppercase font-black px-2.5 py-1 rounded-md tracking-widest whitespace-nowrap">
               Authority
             </span>
+          )}
+          {user?.role === 'field_worker' && (
+            <button
+              type="button"
+              onClick={() => setAssignedToMe((prev) => !prev)}
+              className={`text-[11px] font-bold px-3 py-1 rounded-md transition ${
+                assignedToMe ? 'bg-amber-500 text-slate-900' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              {assignedToMe ? 'Showing My Tasks' : 'My Assigned Tasks'}
+            </button>
           )}
         </div>
 
@@ -565,7 +647,10 @@ const Dashboard = () => {
         <AuthorityView
           issues={issues}
           analytics={analytics}
+          fieldWorkers={fieldWorkers}
           handleStatusChange={(issueId, newStatus) => statusMutation.mutate({ issueId, newStatus })}
+          handleAssign={(issueId, assignedToId) => assignMutation.mutate({ issueId, assignedToId })}
+          handleExportCsv={handleExportCsv}
           selectedPosition={selectedPosition}
           setSelectedPosition={setSelectedPosition}
           onSelectIssue={setActiveIssue}

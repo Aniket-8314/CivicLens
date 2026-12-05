@@ -10,6 +10,7 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     authority_secret:Optional[str]=None
+    role: Optional[str] = None
     password:str
 
 class UserLogin(BaseModel):
@@ -19,6 +20,7 @@ class UserLogin(BaseModel):
 class UserResponse(UserBase):
     id:int
     is_authority:bool
+    role: str = "citizen"
     created_at:datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -31,6 +33,10 @@ class IssueStatusUpdate(BaseModel):
 
 class IssueActionNote(BaseModel):
     note: Optional[str] = None
+
+
+class IssueAssignRequest(BaseModel):
+    assigned_to_id: Optional[int] = None
 class IssueBase(BaseModel):
     title:str
     description:str
@@ -54,6 +60,11 @@ class IssueResponse(IssueBase):
     priority_score: float = 0.0
     upvote_count:int
     has_upvoted: bool = False
+    sla_due_at: Optional[datetime] = None
+    is_overdue: bool = False
+    is_escalated: bool = False
+    assigned_to_id: Optional[int] = None
+    assigned_to_name: Optional[str] = None
     reporter_id:int
     created_at:datetime
     updated_at:datetime

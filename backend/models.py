@@ -14,9 +14,10 @@ class User(Base):
     hashed_password=Column(String,nullable=False)
     full_name=Column(String,nullable=False)
     is_authority=Column(Boolean,default=False,nullable=False)
+    role=Column(String,default="citizen",nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
-    issues = relationship("Issue", back_populates="reporter") 
+    issues = relationship("Issue", back_populates="reporter", foreign_keys="Issue.reporter_id") 
 
 class IssueCategory(str, enum.Enum):
     ROAD="Road"
@@ -53,13 +54,17 @@ class Issue(Base):
     location_context = Column(String, default="General", nullable=False)
     priority_score = Column(Float, default=0.0, nullable=False)
     upvote_count = Column(Integer, default=0, nullable=False)
-    
+    sla_due_at = Column(DateTime(timezone=True), nullable=True)
+    is_escalated = Column(Boolean, default=False, nullable=False)
+    assigned_to_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
     reporter_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
-    reporter = relationship("User", back_populates="issues")
+    reporter = relationship("User", back_populates="issues", foreign_keys=[reporter_id])
+    assigned_to = relationship("User", foreign_keys=[assigned_to_id])
     timeline_events = relationship("IssueTimelineEvent", back_populates="issue", cascade="all, delete-orphan")
     comments = relationship("Comment", back_populates="issue", cascade="all, delete-orphan")
      
@@ -106,4 +111,16 @@ class Comment(Base):
 
     issue = relationship("Issue", back_populates="comments")
     author = relationship("User")
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    actor_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    action = Column(String, nullable=False)
+    target_type = Column(String, nullable=False)
+    target_id = Column(Integer, nullable=False)
+    details = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
     

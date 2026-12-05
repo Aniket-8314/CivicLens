@@ -82,7 +82,31 @@ const ClusteredMarkers = ({ issues }) => {
   return null;
 };
 
-const MapWidget = ({ issues = [], selectedPosition }) => {
+const HeatmapLayer = ({ points = [] }) => {
+  const map = useMap();
+
+  useEffect(() => {
+    const group = L.layerGroup();
+    points.forEach(([lat, lng, intensity = 0.6]) => {
+      const radius = 180 + intensity * 260;
+      const color = intensity >= 0.8 ? '#dc2626' : intensity >= 0.6 ? '#f97316' : '#eab308';
+      L.circle([lat, lng], {
+        radius,
+        color: 'transparent',
+        fillColor: color,
+        fillOpacity: 0.35,
+      }).addTo(group);
+    });
+    map.addLayer(group);
+    return () => {
+      map.removeLayer(group);
+    };
+  }, [points, map]);
+
+  return null;
+};
+
+const MapWidget = ({ issues = [], selectedPosition, showHeatmap = false, heatmapPoints = [] }) => {
   const centerPosition = [25.5358, 84.8511];
 
   return (
@@ -92,7 +116,7 @@ const MapWidget = ({ issues = [], selectedPosition }) => {
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <FlyToLocation position={selectedPosition} />
-      <ClusteredMarkers issues={issues} />
+      {showHeatmap ? <HeatmapLayer points={heatmapPoints} /> : <ClusteredMarkers issues={issues} />}
     </MapContainer>
   );
 };
