@@ -38,7 +38,9 @@ class IssueBase(BaseModel):
     latitude:float
     longitude:float
     landmark: Optional[str] = None
- 
+    severity: int = 3
+    location_context: str = "General"
+
     image_url: Optional[str] = None
 
 class IssueCreate(IssueBase):
@@ -49,6 +51,7 @@ class IssueResponse(IssueBase):
     status:IssueStatus
     proof_image_url: Optional[str] = None
     resolution_note: Optional[str] = None
+    priority_score: float = 0.0
     upvote_count:int
     has_upvoted: bool = False
     reporter_id:int
@@ -56,6 +59,14 @@ class IssueResponse(IssueBase):
     updated_at:datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class IssueAnalyzeResponse(BaseModel):
+    category: IssueCategory
+    severity: int
+    suggested_title: str
+    reasoning: str
+    ai_provider: str
 
 
 class TimelineEventResponse(BaseModel):

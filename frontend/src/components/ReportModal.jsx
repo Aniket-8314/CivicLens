@@ -18,11 +18,15 @@ const ReportModal = ({ isOpen, onClose, onIssueReported }) => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('Road');
+  const [severity, setSeverity] = useState(3);
+  const [locationContext, setLocationContext] = useState('General');
   const [landmark, setLandmark] = useState('');
 
   const [coords, setCoords] = useState(null);
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
+  const [aiSuggestion, setAiSuggestion] = useState(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
 
   const [duplicates, setDuplicates] = useState([]);
   const [showDuplicateWarning, setShowDuplicateWarning] = useState(false);
@@ -38,10 +42,13 @@ const ReportModal = ({ isOpen, onClose, onIssueReported }) => {
     setTitle('');
     setDescription('');
     setCategory('Road');
+    setSeverity(3);
+    setLocationContext('General');
     setLandmark('');
     setCoords(null);
     setImageFile(null);
     setImagePreview(null);
+    setAiSuggestion(null);
     setDuplicates([]);
     setShowDuplicateWarning(false);
     setError('');
@@ -52,12 +59,45 @@ const ReportModal = ({ isOpen, onClose, onIssueReported }) => {
     onClose();
   };
 
+  const runAiAnalysis = async (fileToAnalyze = imageFile) => {
+    if (!fileToAnalyze && !title.trim() && !description.trim()) {
+      setError('Add a photo or short description first so AI can suggest category and severity.');
+      return;
+    }
+    setError('');
+    setIsAnalyzing(true);
+    try {
+      const formData = new FormData();
+      formData.append('title', title);
+      formData.append('description', description);
+      formData.append('landmark', landmark);
+      if (fileToAnalyze) {
+        formData.append('file', fileToAnalyze);
+      }
+      const res = await api.post('/issues/analyze-preview', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      const data = res.data;
+      setCategory(data.category);
+      setSeverity(data.severity);
+      if (!title.trim() && data.suggested_title) {
+        setTitle(data.suggested_title);
+      }
+      setAiSuggestion(data);
+    } catch {
+      setError('Could not run AI suggestion. You can select category and severity manually.');
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
   const handleImageChange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     const compressed = await compressImage(file);
     setImageFile(compressed);
     setImagePreview(URL.createObjectURL(compressed));
+    await runAiAnalysis(compressed);
   };
 
   const handleUseCurrentLocation = () => {
@@ -98,6 +138,8 @@ const ReportModal = ({ isOpen, onClose, onIssueReported }) => {
         title,
         description,
         category,
+        severity: Number(severity),
+        location_context: locationContext,
         landmark,
         latitude: lat,
         longitude: lng,
@@ -231,7 +273,17 @@ const ReportModal = ({ isOpen, onClose, onIssueReported }) => {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Photo Evidence (Optional, auto-compressed)</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-sm font-medium text-slate-700">Photo Evidence (Optional, auto-compressed)</label>
+              <button
+                type="button"
+                disabled={isAnalyzing}
+                onClick={() => runAiAnalysis()}
+                className="text-xs font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md"
+              >
+                {isAnalyzing ? 'Analyzing...' : 'AI Auto-Detect'}
+              </button>
+            </div>
             <input
               type="file"
               accept="image/*"
@@ -241,6 +293,14 @@ const ReportModal = ({ isOpen, onClose, onIssueReported }) => {
             {imagePreview && (
               <div className="mt-3 rounded-lg overflow-hidden border border-slate-200 h-32 w-full flex justify-center bg-slate-50">
                 <img src={imagePreview} alt="Preview" className="object-cover h-full w-full" />
+              </div>
+            )}
+            {aiSuggestion && (
+              <div className="mt-2 bg-indigo-50 border border-indigo-100 rounded-lg p-2.5 text-xs text-indigo-800">
+                <span className="font-bold">
+                  {aiSuggestion.ai_provider === 'gemini' ? 'Gemini AI' : 'Smart Suggestion'}:
+                </span>{' '}
+                {aiSuggestion.category} (Severity {aiSuggestion.severity}/5) — {aiSuggestion.reasoning}
               </div>
             )}
           </div>
@@ -257,6 +317,37 @@ const ReportModal = ({ isOpen, onClose, onIssueReported }) => {
                 <option value="Water">Water</option>
                 <option value="Electricity">Electricity</option>
                 <option value="Sanitation">Sanitation</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700">Severity (1–5)</label>
+              <select
+                value={severity}
+                onChange={(e) => setSeverity(Number(e.target.value))}
+                className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+              >
+                <option value={1}>1 - Minor</option>
+                <option value={2}>2 - Low</option>
+                <option value={3}>3 - Moderate</option>
+                <option value={4}>4 - High</option>
+                <option value={5}>5 - Critical</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700">Nearby Context</label>
+              <select
+                value={locationContext}
+                onChange={(e) => setLocationContext(e.target.value)}
+                className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+              >
+                <option value="General">General Area</option>
+                <option value="School">Near School</option>
+                <option value="Hospital">Near Hospital</option>
+                <option value="Main Road">Main Road</option>
               </select>
             </div>
 

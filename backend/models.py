@@ -49,6 +49,9 @@ class Issue(Base):
     image_url = Column(String, nullable=True)
     proof_image_url = Column(String, nullable=True)
     resolution_note = Column(Text, nullable=True)
+    severity = Column(Integer, default=3, nullable=False)
+    location_context = Column(String, default="General", nullable=False)
+    priority_score = Column(Float, default=0.0, nullable=False)
     upvote_count = Column(Integer, default=0, nullable=False)
     
     reporter_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)

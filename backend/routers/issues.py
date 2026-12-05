@@ -5,7 +5,7 @@ import re
 import uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -13,6 +13,7 @@ import auth
 import models
 import schemas
 from database import get_db, supabase
+from services.ai_service import analyze_issue_preview, compute_priority_score
 
 router = APIRouter(
     prefix="/issues",
@@ -93,6 +94,34 @@ def _serialize_issues(issues: List[models.Issue], db: Session, current_user: Opt
     return results
 
 
+@router.post("/analyze-preview", response_model=schemas.IssueAnalyzeResponse)
+async def analyze_issue(
+    title: str = Form(""),
+    description: str = Form(""),
+    landmark: str = Form(""),
+    file: Optional[UploadFile] = File(None),
+    current_user: dict = Depends(auth.get_current_user),
+):
+    image_bytes = None
+    mime_type = None
+    if file is not None:
+        if not file.content_type or not file.content_type.startswith("image/"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File provided is not an image.")
+        image_bytes = await file.read()
+        if len(image_bytes) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Image must be 5 MB or smaller.")
+        mime_type = file.content_type
+
+    result = await analyze_issue_preview(
+        title=title,
+        description=description,
+        landmark=landmark,
+        image_bytes=image_bytes,
+        mime_type=mime_type,
+    )
+    return result
+
+
 @router.post("/create", response_model=schemas.IssueResponse, status_code=status.HTTP_201_CREATED)
 def create_issue(
     issue: schemas.IssueCreate,
@@ -102,8 +131,18 @@ def create_issue(
     user_id = int(current_user["sub"])
     _enforce_rate_limit(db, f"create_issue:user:{user_id}", MAX_ISSUES_PER_WINDOW)
 
+    issue_data = issue.model_dump()
+    issue_data["severity"] = max(1, min(5, int(issue_data.get("severity") or 3)))
+    initial_priority = compute_priority_score(
+        severity=issue_data["severity"],
+        upvote_count=0,
+        created_at=datetime.now(timezone.utc),
+        location_context=issue_data.get("location_context", "General"),
+    )
+
     new_issue = models.Issue(
-        **issue.model_dump(),
+        **issue_data,
+        priority_score=initial_priority,
         reporter_id=user_id,
     )
 
@@ -232,7 +271,7 @@ def get_issues(
     category: Optional[models.IssueCategory] = None,
     issue_status: Optional[models.IssueStatus] = Query(None, alias="status"),
     search: Optional[str] = Query(None, description="Search title, description, or landmark"),
-    sort: str = Query("upvotes", pattern="^(upvotes|newest)$"),
+    sort: str = Query("upvotes", pattern="^(upvotes|newest|priority)$"),
     db: Session = Depends(get_db),
     current_user: Optional[dict] = Depends(auth.get_optional_current_user),
 ):
@@ -256,6 +295,8 @@ def get_issues(
 
     if sort == "newest":
         query = query.order_by(models.Issue.created_at.desc())
+    elif sort == "priority":
+        query = query.order_by(models.Issue.priority_score.desc(), models.Issue.upvote_count.desc())
     else:
         query = query.order_by(models.Issue.upvote_count.desc(), models.Issue.created_at.desc())
 
@@ -487,6 +528,13 @@ def toggle_upvote(
     else:
         db.add(models.Upvote(issue_id=id, user_id=user_id))
         issue.upvote_count += 1
+
+    issue.priority_score = compute_priority_score(
+        severity=issue.severity,
+        upvote_count=issue.upvote_count,
+        created_at=issue.created_at,
+        location_context=issue.location_context,
+    )
 
     db.commit()
     db.refresh(issue)

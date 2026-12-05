@@ -45,6 +45,7 @@ const FilterBar = ({
         onChange={(e) => setSort(e.target.value)}
         className="px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white text-slate-700 font-medium"
       >
+        <option value="priority">Highest Priority</option>
         <option value="upvotes">Top Upvoted</option>
         <option value="newest">Newest First</option>
       </select>
@@ -389,6 +390,9 @@ const AuthorityView = ({
                           <span className="bg-slate-100 text-slate-600 px-2 py-1 rounded text-[10px] font-bold block truncate">
                             {issue.category}
                           </span>
+                          <span className="text-[10px] font-bold text-indigo-600 mt-1 block">
+                            Priority {Math.round(issue.priority_score || 0)} · Sev {issue.severity || 3}/5
+                          </span>
                         </td>
 
                         <td className="p-4">
@@ -456,7 +460,7 @@ const Dashboard = () => {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
-  const [sort, setSort] = useState('upvotes');
+  const [sort, setSort] = useState(() => (user?.is_authority ? 'priority' : 'upvotes'));
   const [limit, setLimit] = useState(25);
 
   const { data: issues = [], isFetching } = useQuery({

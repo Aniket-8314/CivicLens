@@ -222,3 +222,69 @@ def test_timeline_proof_of_fix_reopen_and_comments(client):
     c_list = client.get(f"/issues/{issue_id}/comments")
     assert c_list.status_code == 200
     assert len(c_list.json()) == 1
+
+
+def test_ai_analyze_preview_priority_sort_and_weekly_digest(client):
+    headers = _register_and_login(client, "ai@example.com", "AI Tester")
+
+    # Heuristic / Gemini preview analysis
+    analyze_res = client.post(
+        "/issues/analyze-preview",
+        headers=headers,
+        data={
+            "title": "",
+            "description": "Massive garbage dump overflowing with foul smell near school gate",
+            "landmark": "Model School",
+        },
+    )
+    assert analyze_res.status_code == 200, analyze_res.text
+    analysis = analyze_res.json()
+    assert analysis["category"] == "Sanitation"
+    assert analysis["severity"] >= 4
+    assert analysis["ai_provider"] in ("heuristic", "gemini")
+
+    # Create a low-priority and a high-priority issue
+    low_res = client.post(
+        "/issues/create",
+        headers=headers,
+        json={
+            "title": "Minor paint fade",
+            "description": "Crosswalk paint is faded",
+            "category": "Road",
+            "severity": 1,
+            "location_context": "General",
+            "latitude": 25.51,
+            "longitude": 84.81,
+        },
+    )
+    assert low_res.status_code == 201
+
+    high_res = client.post(
+        "/issues/create",
+        headers=headers,
+        json={
+            "title": "Live electric wire sparking",
+            "description": "Dangerous spark outside hospital",
+            "category": "Electricity",
+            "severity": 5,
+            "location_context": "Hospital",
+            "latitude": 25.52,
+            "longitude": 84.82,
+            "landmark": "PMCH Gate",
+        },
+    )
+    assert high_res.status_code == 201
+    assert high_res.json()["priority_score"] > low_res.json()["priority_score"]
+
+    # Sort by priority puts high-priority issue first
+    sorted_res = client.get("/issues/fetch?sort=priority", headers=headers)
+    assert sorted_res.status_code == 200
+    items = sorted_res.json()
+    assert items[0]["title"] == "Live electric wire sparking"
+
+    # Weekly digest
+    digest_res = client.get("/analytics/weekly-digest")
+    assert digest_res.status_code == 200, digest_res.text
+    digest = digest_res.json()
+    assert digest["total_new"] == 2
+    assert "summary" in digest and len(digest["summary"]) > 10

@@ -10,13 +10,18 @@ import {
 const Analytics = () => {
   const { user, logout } = useContext(AuthContext);
   const [analytics, setAnalytics] = useState(null);
+  const [digest, setDigest] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchAnalytics = async () => {
       try {
-        const response = await api.get('/analytics/summary');
-        setAnalytics(response.data);
+        const [summaryRes, digestRes] = await Promise.all([
+          api.get('/analytics/summary'),
+          api.get('/analytics/weekly-digest'),
+        ]);
+        setAnalytics(summaryRes.data);
+        setDigest(digestRes.data);
       } catch (error) {
         console.error("Failed to fetch analytics:", error);
       } finally {
@@ -74,6 +79,20 @@ const Analytics = () => {
           <h2 className="text-3xl font-extrabold text-slate-900">City Intelligence</h2>
           <p className="text-slate-500 mt-2 text-lg">Real-time infrastructure analytics and resolution metrics.</p>
         </div>
+
+        {digest && (
+          <div className="mb-8 bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-2xl p-6 shadow-md">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-black uppercase tracking-widest text-blue-300">
+                Weekly Authority Digest ({digest.period_days} Days)
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider bg-white/10 px-2.5 py-0.5 rounded-full">
+                {digest.ai_provider === 'gemini' ? 'Gemini AI Summary' : 'Automated Summary'}
+              </span>
+            </div>
+            <p className="text-sm sm:text-base text-slate-100 leading-relaxed">{digest.summary}</p>
+          </div>
+        )}
 
         {/* Top KPI Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
