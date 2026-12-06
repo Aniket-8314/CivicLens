@@ -5,3 +5,4 @@ venv
 __pycache__
 local_uploads/
 local_dev.db
+seed.py
