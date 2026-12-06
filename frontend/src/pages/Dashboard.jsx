@@ -417,20 +417,52 @@ const AuthorityView = ({
                         </td>
 
                         <td className="p-4" onClick={(e) => e.stopPropagation()}>
-                          <select
-                            value={issue.assigned_to_id || ''}
-                            onChange={(e) =>
-                              handleAssign(issue.id, e.target.value ? Number(e.target.value) : null)
-                            }
-                            className="w-full px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white text-slate-700"
-                          >
-                            <option value="">Unassigned</option>
-                            {fieldWorkers.map((fw) => (
-                              <option key={fw.id} value={fw.id}>
-                                {fw.full_name}
-                              </option>
-                            ))}
-                          </select>
+                          <div className="space-y-1.5">
+                            {issue.supervising_authority_name && (
+                              <p className="text-[10px] font-bold text-slate-500 truncate">
+                                Lead: {issue.supervising_authority_name}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap gap-1">
+                              {(issue.assigned_workers || []).map((w) => (
+                                <button
+                                  key={w.id}
+                                  type="button"
+                                  title="Click to remove from crew"
+                                  onClick={() => {
+                                    const nextIds = (issue.assigned_workers || [])
+                                      .filter((item) => item.id !== w.id)
+                                      .map((item) => item.id);
+                                    handleAssign(issue.id, nextIds);
+                                  }}
+                                  className="bg-blue-50 hover:bg-red-50 text-blue-700 hover:text-red-700 border border-blue-200 px-2 py-0.5 rounded-full text-[10px] font-bold transition"
+                                >
+                                  {w.full_name} &times;
+                                </button>
+                              ))}
+                            </div>
+                            <select
+                              value=""
+                              onChange={(e) => {
+                                const selectedId = Number(e.target.value);
+                                if (!selectedId) return;
+                                const currentIds = (issue.assigned_workers || []).map((w) => w.id);
+                                if (!currentIds.includes(selectedId)) {
+                                  handleAssign(issue.id, [...currentIds, selectedId]);
+                                }
+                              }}
+                              className="w-full px-2 py-1 text-[11px] border border-slate-200 rounded-lg bg-white text-slate-700"
+                            >
+                              <option value="">+ Add crew member</option>
+                              {fieldWorkers
+                                .filter((fw) => fw.role === 'field_worker' || !fw.is_authority)
+                                .map((fw) => (
+                                  <option key={fw.id} value={fw.id}>
+                                    {fw.full_name}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
                         </td>
 
                         <td className="p-4">
@@ -553,8 +585,8 @@ const Dashboard = () => {
   });
 
   const assignMutation = useMutation({
-    mutationFn: ({ issueId, assignedToId }) =>
-      api.patch(`/issues/${issueId}/assign`, { assigned_to_id: assignedToId }),
+    mutationFn: ({ issueId, workerIds }) =>
+      api.patch(`/issues/${issueId}/assign`, { assigned_worker_ids: workerIds }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['issues'] });
     },
@@ -708,7 +740,7 @@ const Dashboard = () => {
           analytics={analytics}
           fieldWorkers={fieldWorkers}
           handleStatusChange={(issueId, newStatus) => statusMutation.mutate({ issueId, newStatus })}
-          handleAssign={(issueId, assignedToId) => assignMutation.mutate({ issueId, assignedToId })}
+          handleAssign={(issueId, workerIds) => assignMutation.mutate({ issueId, workerIds })}
           handleExportCsv={handleExportCsv}
           selectedPosition={selectedPosition}
           setSelectedPosition={setSelectedPosition}

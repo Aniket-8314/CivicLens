@@ -11,6 +11,7 @@ import os
 load_dotenv()
 
 ADMIN_KEY = os.getenv("ADMIN_KEY")
+FIELD_WORKER_KEY = os.getenv("FIELD_WORKER_KEY") or ADMIN_KEY
 router = APIRouter(
     prefix='/users',
     tags=['users']
@@ -26,14 +27,20 @@ def register_user(user:schemas.UserCreate, db:Session = Depends(get_db)):
     is_auth_user = False
     assigned_role = "citizen"
     if user.authority_secret:
-        if user.authority_secret == ADMIN_KEY:
-            requested_role = (user.role or "authority").strip().lower()
-            if requested_role not in ("authority", "field_worker", "admin"):
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid staff role")
-            assigned_role = requested_role
-            is_auth_user = assigned_role in ("authority", "admin")
+        requested_role = (user.role or "authority").strip().lower()
+        if requested_role not in ("authority", "field_worker", "admin"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid staff role")
+
+        if requested_role == "field_worker":
+            if not FIELD_WORKER_KEY or user.authority_secret != FIELD_WORKER_KEY:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid field worker access code")
+            assigned_role = "field_worker"
+            is_auth_user = False
         else:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="Invalid authority secret code")
+            if not ADMIN_KEY or user.authority_secret != ADMIN_KEY:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid authority secret code")
+            assigned_role = requested_role
+            is_auth_user = True
         
     hashed_password = auth.get_password_hash(user.password)
 

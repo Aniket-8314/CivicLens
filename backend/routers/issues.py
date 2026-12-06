@@ -103,6 +103,18 @@ def _serialize_issues(issues: List[models.Issue], db: Session, current_user: Opt
         item = schemas.IssueResponse.model_validate(issue)
         item.has_upvoted = issue.id in upvoted_ids
         item.assigned_to_name = issue.assigned_to.full_name if issue.assigned_to else None
+        item.supervising_authority_name = (
+            issue.supervising_authority.full_name if issue.supervising_authority else None
+        )
+        item.assigned_workers = [
+            schemas.AssignedWorkerInfo(
+                id=a.worker.id,
+                full_name=a.worker.full_name,
+                role=a.worker.role,
+            )
+            for a in (issue.worker_assignments or [])
+            if a.worker
+        ]
         if issue.sla_due_at is not None and issue.status != models.IssueStatus.RESOLVED:
             due = issue.sla_due_at if issue.sla_due_at.tzinfo else issue.sla_due_at.replace(tzinfo=timezone.utc)
             item.is_overdue = due < now
@@ -314,7 +326,14 @@ def get_issues(
     query = db.query(models.Issue)
 
     if assigned_to_me and current_user:
-        query = query.filter(models.Issue.assigned_to_id == int(current_user["sub"]))
+        uid = int(current_user["sub"])
+        query = query.filter(
+            or_(
+                models.Issue.assigned_to_id == uid,
+                models.Issue.supervising_authority_id == uid,
+                models.Issue.worker_assignments.any(models.IssueAssignment.worker_id == uid),
+            )
+        )
 
     if category:
         query = query.filter(models.Issue.category == category)
@@ -405,22 +424,45 @@ def assign_issue(
     if not issue:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
 
-    assignee_name = "Unassigned"
-    if payload.assigned_to_id is not None:
-        assignee = db.query(models.User).filter(models.User.id == payload.assigned_to_id).first()
-        if not assignee:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assignee user not found")
-        assignee_name = assignee.full_name
-
-    issue.assigned_to_id = payload.assigned_to_id
     actor_id = int(current_user["sub"])
+
+    if payload.assigned_worker_ids is not None:
+        worker_ids = list(dict.fromkeys(payload.assigned_worker_ids))
+    elif payload.assigned_to_id is not None:
+        worker_ids = [payload.assigned_to_id]
+    else:
+        worker_ids = []
+
+    workers = []
+    if worker_ids:
+        workers = db.query(models.User).filter(models.User.id.in_(worker_ids)).all()
+        if len(workers) != len(worker_ids):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="One or more assignees not found")
+
+    # Replace field worker assignments
+    db.query(models.IssueAssignment).filter(models.IssueAssignment.issue_id == issue.id).delete(
+        synchronize_session=False
+    )
+    for wid in worker_ids:
+        db.add(models.IssueAssignment(issue_id=issue.id, worker_id=wid))
+
+    issue.assigned_to_id = worker_ids[0] if worker_ids else None
+    if payload.supervising_authority_id is not None:
+        auth_user = db.query(models.User).filter(models.User.id == payload.supervising_authority_id).first()
+        if not auth_user or not auth_user.is_authority:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid supervising authority")
+        issue.supervising_authority_id = auth_user.id
+    elif issue.supervising_authority_id is None:
+        issue.supervising_authority_id = actor_id
+
+    worker_names = ", ".join(w.full_name for w in workers) if workers else "Unassigned"
     db.add(
         models.IssueTimelineEvent(
             issue_id=issue.id,
             actor_id=actor_id,
             old_status=issue.status.value,
             new_status=issue.status.value,
-            note=f"Assigned to {assignee_name}." if payload.assigned_to_id else "Assignment cleared.",
+            note=f"Assigned field crew: {worker_names}." if workers else "Field crew assignment cleared.",
         )
     )
     db.add(
@@ -429,7 +471,7 @@ def assign_issue(
             action="assign_issue",
             target_type="issue",
             target_id=issue.id,
-            details=f"assigned_to={assignee_name}",
+            details=f"workers=[{worker_names}], supervisor_id={issue.supervising_authority_id}",
         )
     )
     db.commit()
@@ -450,7 +492,8 @@ def update_issue_status(
     if not issue:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
 
-    is_assigned_worker = current_user.get("role") == "field_worker" and issue.assigned_to_id == user_id
+    is_in_crew = issue.assigned_to_id == user_id or any(a.worker_id == user_id for a in issue.worker_assignments)
+    is_assigned_worker = current_user.get("role") == "field_worker" and is_in_crew
     if not current_user.get("is_authority") and not is_assigned_worker:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

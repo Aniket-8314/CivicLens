@@ -295,14 +295,27 @@ def test_field_worker_assignment_sla_csv_and_analytics(client):
     authority_headers = _register_and_login(
         client, "auth4@example.com", "Authority Four", authority_secret="TEST_ADMIN_KEY"
     )
-    # Register field worker using staff secret + role="field_worker"
+    # Field worker cannot register with ADMIN_KEY when FIELD_WORKER_KEY is separate
+    bad_fw = client.post(
+        "/users/register",
+        json={
+            "email": "fw_bad@example.com",
+            "full_name": "Bad Worker",
+            "password": "Password123!",
+            "authority_secret": "TEST_ADMIN_KEY",
+            "role": "field_worker",
+        },
+    )
+    assert bad_fw.status_code == 403
+
+    # Register two field workers using separate FIELD_WORKER_KEY
     reg_fw = client.post(
         "/users/register",
         json={
             "email": "fw@example.com",
             "full_name": "Field Worker One",
             "password": "Password123!",
-            "authority_secret": "TEST_ADMIN_KEY",
+            "authority_secret": "TEST_FW_KEY",
             "role": "field_worker",
         },
     )
@@ -311,8 +324,23 @@ def test_field_worker_assignment_sla_csv_and_analytics(client):
     assert reg_fw.json()["role"] == "field_worker"
     assert reg_fw.json()["is_authority"] is False
 
+    reg_fw2 = client.post(
+        "/users/register",
+        json={
+            "email": "fw2@example.com",
+            "full_name": "Field Worker Two",
+            "password": "Password123!",
+            "authority_secret": "TEST_FW_KEY",
+            "role": "field_worker",
+        },
+    )
+    assert reg_fw2.status_code == 201
+    fw2_id = reg_fw2.json()["id"]
+
     fw_login = client.post("/users/login", json={"email": "fw@example.com", "password": "Password123!"})
     fw_headers = {"Authorization": f"Bearer {fw_login.json()['access_token']}"}
+    fw2_login = client.post("/users/login", json={"email": "fw2@example.com", "password": "Password123!"})
+    fw2_headers = {"Authorization": f"Bearer {fw2_login.json()['access_token']}"}
 
     # Citizen creates an Electricity issue (24h SLA)
     create_res = client.post(
@@ -340,19 +368,21 @@ def test_field_worker_assignment_sla_csv_and_analytics(client):
     assign_res = client.patch(
         f"/issues/{issue_id}/assign",
         headers=authority_headers,
-        json={"assigned_to_id": fw_id},
+        json={"assigned_worker_ids": [fw_id, fw2_id]},
     )
     assert assign_res.status_code == 200
-    assert assign_res.json()["assigned_to_name"] == "Field Worker One"
+    assigned_data = assign_res.json()
+    assert assigned_data["supervising_authority_name"] == "Authority Four"
+    assert len(assigned_data["assigned_workers"]) == 2
 
-    # Field worker sees it in assigned_to_me and can resolve it
-    fw_queue = client.get("/issues/fetch?assigned_to_me=true", headers=fw_headers)
+    # Both field workers see it in assigned_to_me and second worker can resolve it
+    fw_queue = client.get("/issues/fetch?assigned_to_me=true", headers=fw2_headers)
     assert fw_queue.status_code == 200
     assert len(fw_queue.json()) == 1
 
     resolve_res = client.patch(
         f"/issues/{issue_id}/status",
-        headers=fw_headers,
+        headers=fw2_headers,
         json={"status": "Resolved", "note": "Sealed transformer gasket"},
     )
     assert resolve_res.status_code == 200

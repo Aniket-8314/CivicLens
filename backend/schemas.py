@@ -42,6 +42,14 @@ class IssueActionNote(BaseModel):
 
 class IssueAssignRequest(BaseModel):
     assigned_to_id: Optional[int] = None
+    assigned_worker_ids: Optional[List[int]] = None
+    supervising_authority_id: Optional[int] = None
+
+
+class AssignedWorkerInfo(BaseModel):
+    id: int
+    full_name: str
+    role: str = "field_worker"
 class IssueBase(BaseModel):
     title:str
     description:str
@@ -71,6 +79,9 @@ class IssueResponse(IssueBase):
     is_escalated: bool = False
     assigned_to_id: Optional[int] = None
     assigned_to_name: Optional[str] = None
+    supervising_authority_id: Optional[int] = None
+    supervising_authority_name: Optional[str] = None
+    assigned_workers: List[AssignedWorkerInfo] = []
     is_anonymous: bool = False
     reporter_id: Optional[int] = None
     created_at:datetime

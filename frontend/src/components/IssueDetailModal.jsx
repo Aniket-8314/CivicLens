@@ -110,6 +110,9 @@ const IssueDetailModal = ({ issue, user, onClose, onUpdated }) => {
   if (!issue) return null;
 
   const isReporter = user?.id === issue.reporter_id;
+  const isInAssignedCrew =
+    issue.assigned_to_id === user?.id ||
+    (issue.assigned_workers || []).some((w) => w.id === user?.id);
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
@@ -138,6 +141,29 @@ const IssueDetailModal = ({ issue, user, onClose, onUpdated }) => {
         )}
 
         <p className="text-sm text-slate-700 leading-relaxed">{issue.description}</p>
+
+        {(issue.supervising_authority_name || (issue.assigned_workers && issue.assigned_workers.length > 0)) && (
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-wrap gap-3 text-xs">
+            {issue.supervising_authority_name && (
+              <div>
+                <span className="font-bold text-slate-500 uppercase text-[10px] block">Supervising Authority</span>
+                <span className="font-semibold text-slate-800">{issue.supervising_authority_name}</span>
+              </div>
+            )}
+            {issue.assigned_workers && issue.assigned_workers.length > 0 && (
+              <div>
+                <span className="font-bold text-slate-500 uppercase text-[10px] block">Assigned Field Crew</span>
+                <div className="flex flex-wrap gap-1.5 mt-0.5">
+                  {issue.assigned_workers.map((w) => (
+                    <span key={w.id} className="bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full font-semibold">
+                      {w.full_name}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Before & After Photos */}
         {(issue.image_url || issue.proof_image_url) && (
@@ -194,7 +220,7 @@ const IssueDetailModal = ({ issue, user, onClose, onUpdated }) => {
         )}
 
         {/* Authority / Assigned Field Worker Status & Proof-of-Fix Form */}
-        {(user?.is_authority || (user?.role === 'field_worker' && issue.assigned_to_id === user?.id)) && (
+        {(user?.is_authority || (user?.role === 'field_worker' && isInAssignedCrew)) && (
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
             <h3 className="text-xs font-black uppercase tracking-wider text-slate-500">Authority Update</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

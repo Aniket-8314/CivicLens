@@ -58,6 +58,7 @@ class Issue(Base):
     sla_due_at = Column(DateTime(timezone=True), nullable=True)
     is_escalated = Column(Boolean, default=False, nullable=False)
     assigned_to_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    supervising_authority_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     is_anonymous = Column(Boolean, default=False, nullable=False)
     reporter_contact = Column(String, nullable=True)
 
@@ -68,6 +69,8 @@ class Issue(Base):
     
     reporter = relationship("User", back_populates="issues", foreign_keys=[reporter_id])
     assigned_to = relationship("User", foreign_keys=[assigned_to_id])
+    supervising_authority = relationship("User", foreign_keys=[supervising_authority_id])
+    worker_assignments = relationship("IssueAssignment", back_populates="issue", cascade="all, delete-orphan")
     timeline_events = relationship("IssueTimelineEvent", back_populates="issue", cascade="all, delete-orphan")
     comments = relationship("Comment", back_populates="issue", cascade="all, delete-orphan")
      
@@ -126,4 +129,15 @@ class AuditLog(Base):
     target_id = Column(Integer, nullable=False)
     details = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class IssueAssignment(Base):
+    __tablename__ = "issue_assignments"
+
+    issue_id = Column(Integer, ForeignKey("issues.id", ondelete="CASCADE"), primary_key=True)
+    worker_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    assigned_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    issue = relationship("Issue", back_populates="worker_assignments")
+    worker = relationship("User")
     
