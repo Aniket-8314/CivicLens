@@ -1,377 +1,192 @@
 # CivicLens — Full-Stack Civic Infrastructure Management Platform
 
-A modern civic-tech platform that empowers citizens to report public infrastructure issues and enables authorities to efficiently monitor, prioritize, and resolve them through an interactive geospatial dashboard.
+A modern, AI-assisted civic-tech platform that empowers citizens to report public infrastructure issues and enables municipal authorities and field crews to triage, assign, and resolve them within SLA targets through an interactive geospatial dashboard.
 
 ---
 
 ## 🌐 Live Demo
 
 ### Frontend
-
 **https://civiclens-profile.vercel.app/**
 
 ### Backend API
-
 **https://civiclensapi.onrender.com/**
 
 ---
 
 ## 📖 Overview
 
-CivicLens bridges the gap between citizens and local authorities by providing a centralized platform for reporting and managing civic infrastructure issues such as:
+CivicLens bridges the gap between citizens, municipal authorities, and on-ground field crews by providing a centralized platform for reporting and managing civic infrastructure issues:
 
-* Road damage and potholes
-* Water supply issues
-* Electrical faults
-* Sanitation concerns
+* **Road** damage and potholes
+* **Water** supply leaks and drainage
+* **Electricity** and streetlight faults
+* **Sanitation** and waste management
 
-Citizens can submit geo-tagged reports with photographic evidence, while authorities can track issue progress, update statuses, analyze city-wide trends, and prioritize issues based on community engagement.
+Built to run **100% on free-tier infrastructure**, CivicLens includes AI photo/text categorization, geospatial duplicate detection, weighted priority scoring, multi-worker crew assignment, SLA tracking, Before/After proof-of-fix timelines, English/Hindi UI, PWA offline drafts, and automated CI testing.
 
 ---
 
 ## ✨ Key Features
 
 ### 👥 Citizen Portal
+* **Optional Login & Anonymous Reporting**: Browse the live feed and submit reports anonymously (with optional email for updates) or sign in for full tracking.
+* **AI Auto-Detect**: Upload a photo or short note and **Gemini Vision** (with heuristic fallback) suggests the category, severity (`1–5`), and title.
+* **Duplicate Detection**: Checks nearby open reports (`250m` Haversine radius + text similarity) before submission and offers a 1-click **Upvote Instead** option.
+* **Interactive Location Picker**: Use browser GPS or click directly on the Leaflet map to drop/adjust the pin.
+* **Client-Side Image Compression**: Compresses photos via HTML5 Canvas before upload to stay within Supabase Storage's free tier.
+* **Status Timeline, Before/After Photos & Comments**: Track every transition (`Reported → Acknowledged → In Progress → Resolved → Reopened`), view proof-of-fix photos, confirm or reopen resolved tickets, and comment.
+* **Multilingual UI (EN / हिं)** & **PWA Offline Drafts**: Installable web app with local draft queuing and one-click sync when connectivity returns.
 
-* Secure account registration and login
-* GPS-enabled issue reporting
-* Photo evidence upload
-* Community issue feed
-* Interactive issue map
-* Upvote system for issue prioritization
-* Real-time status tracking
+### 🏛️ Authority & Field Crew Portal
+* **Separate Role-Based Access**: Distinct registration codes for **Authorities/Admins** (`ADMIN_KEY`) and **Field Workers** (`FIELD_WORKER_KEY`).
+* **Priority-Scored Triage Queue**: Automatically ranks issues by severity, upvotes, age, and nearby context (`Hospital`, `School`, `Main Road`).
+* **Multi-Worker Crew Assignment**: A **Supervising Authority** can assign multiple **Field Workers** to collaborate on an issue.
+* **SLA Tracking & Overdue Alerts**: Category-specific SLA targets (`Electricity: 24h`, `Water/Sanitation: 48h`, `Road: 72h`) with automatic overdue highlighting.
+* **Before/After Proof & Audit Log**: Authorities and assigned field workers can upload proof-of-fix photos; every status and assignment change is recorded in `AuditLog`.
+* **CSV Export**: One-click export of prioritized issues and SLA status.
 
-### 🏛️ Authority Portal
+### 📊 Analytics & Intelligence Portal
+* **KPI Summary**: Total reports, pending backlog, resolved count, **Average Resolution Time (hrs)**, and **SLA Compliance %**.
+* **Weekly Authority Digest**: AI-generated (or template fallback) 7-day executive summary of top categories and hotspot landmarks.
+* **Visualizations**: Category bar chart, status breakdown donut chart, 7-day Submitted vs. Resolved trend chart, and a **Problem Hotspot Heatmap** on Leaflet.
 
-* Role-based authority dashboard
-* Issue triage and management workflow
-* Status updates (Reported → In Progress → Resolved)
-* Access to uploaded evidence
-* City-wide monitoring interface
-* Resolution tracking
-
-### 📊 Analytics Dashboard
-
-* Total reported issues
-* Category-wise distribution
-* Resolution metrics
-* Status breakdown visualization
-* Interactive charts and KPIs
+### 🔔 Free-Tier Notifications
+* Asynchronous status alerts via **Telegram Bot API** and **Resend** email (`BackgroundTasks`), configured optionally via environment variables.
 
 ---
 
 ## 🏗️ System Architecture
 
 ```text
-┌────────────────────┐
-│   React Frontend   │
-│     (Vercel)       │
-└─────────┬──────────┘
-          │
-          ▼
-┌────────────────────┐
-│   FastAPI Backend  │
-│     (Render)       │
-└─────────┬──────────┘
-          │
- ┌────────┴─────────┐
- ▼                  ▼
-
-PostgreSQL      Supabase Storage
-(Database)      (Image Evidence)
+┌──────────────────────────────┐
+│  React + Vite + Tailwind PWA │
+│  TanStack Query · Leaflet    │
+│          (Vercel)            │
+└──────────────┬───────────────┘
+               │
+               ▼
+┌──────────────────────────────┐
+│       FastAPI Backend        │
+│  JWT RBAC · Rate Limiter     │
+│  Priority & Duplicate Engine │
+│          (Render)            │
+└──────┬───────────────┬───────┘
+       │               │
+ ┌─────┴─────┐   ┌─────┴──────────────┐
+ ▼           ▼   ▼                    ▼
+PostgreSQL  Supabase Storage    Gemini AI / Telegram / Resend
+(SQLAlchemy) (Compressed Photos) (Free-Tier Integrations)
 ```
 
 ---
 
 ## 🛠️ Tech Stack
 
-### Frontend
-
-* React
-* Vite
-* Tailwind CSS
-* Axios
-* React Router
-* React Leaflet
-* Recharts
-
-### Backend
-
-* FastAPI
-* SQLAlchemy ORM
-* Pydantic
-* Python-Jose (JWT)
-* Pwdlib
-
-### Database
-
-* PostgreSQL
-
-### Cloud Services
-
-* Supabase Object Storage
-
-### Deployment
-
-* Vercel (Frontend)
-* Render (Backend)
+* **Frontend**: React 19, Vite, Tailwind CSS, TanStack React Query, React Router v7, Axios, React Leaflet, `leaflet.markercluster`, Recharts, PWA Service Worker
+* **Backend**: FastAPI, SQLAlchemy ORM, Pydantic, `python-jose` (JWT), `pwdlib`, `httpx`
+* **Database & Storage**: PostgreSQL (Supabase) / SQLite (local dev), Supabase Object Storage (with automatic local fallback in dev)
+* **AI & Notifications**: Google Gemini Free Tier (`gemini-2.5-flash`), Telegram Bot API, Resend Free Tier
+* **Testing & CI**: `pytest`, GitHub Actions (`.github/workflows/ci.yml`)
 
 ---
 
-## 🔐 Authentication & Authorization
+## 🗄️ Database Models
 
-CivicLens uses a stateless JWT authentication system.
-
-### Features
-
-* Password hashing using pwdlib
-* JWT access tokens
-* Protected API routes
-* Role-Based Access Control (RBAC)
-* Authority-specific privileges
-
-Example JWT Payload:
-
-```json
-{
-  "sub": "1",
-  "is_authority": true,
-  "exp": 1719253000
-}
-```
-
-Authorization decisions are performed directly from token claims, reducing unnecessary database lookups.
-
----
-
-## 🗺️ Geospatial Reporting System
-
-Citizens can report issues directly from their current location.
-
-### Workflow
-
-1. Browser requests GPS coordinates.
-2. User uploads optional photo evidence.
-3. Location and issue data are submitted.
-4. Issue appears on the community map.
-5. Authorities can immediately view and manage it.
-
-### Technologies
-
-* Browser Geolocation API
-* React Leaflet
-* OpenStreetMap
-
----
-
-## ☁️ Image Upload Pipeline
-
-CivicLens follows a two-step media upload architecture.
-
-### Step 1
-
-Upload image to Supabase Storage.
-
-```text
-Client
-  │
-  ▼
-Supabase Storage
-  │
-  ▼
-Public Image URL
-```
-
-### Step 2
-
-Store generated URL inside issue record.
-
-```text
-Issue
- ├── title
- ├── description
- ├── location
- └── image_url
-```
-
-### Benefits
-
-* Prevents orphaned records
-* Improves reliability
-* Separates storage from business logic
-* Simplifies issue creation workflow
-
----
-
-## 🗄️ Database Design
-
-### User
-
-| Field           | Type    |
-| --------------- | ------- |
-| id              | Integer |
-| full_name       | String  |
-| email           | String  |
-| hashed_password | String  |
-| is_authority    | Boolean |
-
----
-
-### Issue
-
-| Field        | Type        |
-| ------------ | ----------- |
-| id           | Integer     |
-| title        | String      |
-| description  | Text        |
-| category     | Enum        |
-| status       | Enum        |
-| latitude     | Float       |
-| longitude    | Float       |
-| landmark     | String      |
-| image_url    | String      |
-| upvote_count | Integer     |
-| reporter_id  | Foreign Key |
-
----
-
-### Upvote
-
-Composite Primary Key:
-
-```sql
-(user_id, issue_id)
-```
-
-This ensures:
-
-* One vote per user per issue
-* Database-level uniqueness
-* Idempotent upvote operations
-
----
-
-## 📈 Analytics Engine
-
-The analytics service aggregates issue data in real time.
-
-### Status Metrics
-
-* Reported
-* In Progress
-* Resolved
-
-### Category Metrics
-
-* Road
-* Water
-* Electricity
-* Sanitation
-
-### Visualizations
-
-* KPI Cards
-* Bar Charts
-* Donut Charts
-
-Built using Recharts.
+* **`User`**: `id`, `email`, `hashed_password`, `full_name`, `role` (`citizen`, `field_worker`, `authority`, `admin`), `is_authority`, `telegram_chat_id`, `created_at`
+* **`Issue`**: `id`, `title`, `description`, `category`, `status`, `severity`, `location_context`, `priority_score`, `latitude`, `longitude`, `landmark`, `image_url`, `proof_image_url`, `resolution_note`, `upvote_count`, `sla_due_at`, `assigned_to_id`, `supervising_authority_id`, `reporter_id`, `is_anonymous`, `reporter_contact`, `created_at`, `updated_at`
+* **`IssueAssignment`**: Composite PK `(issue_id, worker_id)` for multi-worker crew assignment
+* **`Upvote`**: Composite PK `(user_id, issue_id)` for idempotent voting
+* **`IssueTimelineEvent`**: Immutable status transition log with actor, note, and proof photo
+* **`Comment`**: Community & authority discussion threads
+* **`AuditLog`**: Administrative action audit trail
+* **`RateLimit`**: Postgres-backed sliding-window rate limiter
 
 ---
 
 ## 🔄 Issue Lifecycle
 
 ```text
-Reported
-    │
-    ▼
-In Progress
-    │
-    ▼
-Resolved
+Reported ──▶ Acknowledged ──▶ In Progress ──▶ Resolved
+   ▲                                             │
+   └────────────────── Reopened ◀────────────────┘
+                 (by Citizen / Authority)
 ```
-
-Authorities can transition issues through each stage directly from the dashboard.
 
 ---
 
 ## 🚦 API Endpoints
 
 ### User APIs
-
-| Method | Endpoint        |
-| ------ | --------------- |
-| POST   | /users/register |
-| POST   | /users/login    |
-| GET    | /users/me       |
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/users/register` | Register citizen, field worker (`FIELD_WORKER_KEY`), or authority (`ADMIN_KEY`) |
+| `POST` | `/users/login` | Authenticate and issue JWT |
+| `GET` | `/users/me` | Fetch current user profile |
+| `PATCH` | `/users/me/preferences` | Update notification preferences (`telegram_chat_id`) |
+| `GET` | `/users/field-workers` | List staff/field workers (Authority only) |
 
 ### Issue APIs
-
-| Method | Endpoint             |
-| ------ | -------------------- |
-| POST   | /issues/create       |
-| POST   | /issues/upload-image |
-| GET    | /issues/fetch        |
-| GET    | /issues/{id}         |
-| PATCH  | /issues/{id}/status  |
-| POST   | /issues/{id}/upvote  |
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/issues/analyze-preview` | AI category, severity & title suggestion |
+| `POST` | `/issues/check-duplicates` | Geo-radius + text similarity duplicate check |
+| `POST` | `/issues/upload-image` | Upload compressed evidence photo |
+| `POST` | `/issues/create` | Create issue (authenticated or rate-limited anonymous) |
+| `GET` | `/issues/fetch` | Filter by category, status, search, `assigned_to_me`, and sort (`priority`, `upvotes`, `newest`) |
+| `GET` | `/issues/{id}` | Fetch single issue |
+| `PATCH` | `/issues/{id}/assign` | Assign multiple field workers & supervising authority |
+| `PATCH` | `/issues/{id}/status` | Update status, resolution note & proof-of-fix photo |
+| `POST` | `/issues/{id}/confirm-fix` | Reporter confirms resolution |
+| `POST` | `/issues/{id}/reopen` | Reporter/authority reopens resolved issue |
+| `GET` | `/issues/{id}/timeline` | Fetch issue status timeline |
+| `GET` / `POST` | `/issues/{id}/comments` | List or add comments |
+| `POST` | `/issues/{id}/upvote` | Toggle upvote & recompute priority score |
+| `GET` | `/issues/export/csv` | Export issues as CSV (Authority only) |
 
 ### Analytics APIs
-
-| Method | Endpoint           |
-| ------ | ------------------ |
-| GET    | /analytics/summary |
-
----
-
-## 🔒 Security Features
-
-* JWT Authentication
-* Password Hashing
-* Protected Endpoints
-* Role-Based Access Control
-* Composite Database Constraints
-* Cascading Foreign-Key Relationships
-* Server-Side Authorization Checks
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/analytics/summary` | KPIs, category/status counts, SLA compliance, 7-day trends, heatmap points |
+| `GET` | `/analytics/weekly-digest` | 7-day AI/automated summary |
 
 ---
 
-## 📚 What I Learned
+## 💻 Local Development & Testing
 
-Through CivicLens, I gained practical experience with:
+### 1. Backend
+```bash
+cd backend
+python -m venv venv
+# Windows: .\venv\Scripts\activate  |  macOS/Linux: source venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn main:app --reload
+```
+Run backend tests:
+```bash
+cd backend
+pytest -v
+```
 
-* Full-Stack Application Development
-* REST API Design
-* FastAPI Dependency Injection
-* JWT Authentication & RBAC
-* SQLAlchemy ORM
-* PostgreSQL Relational Modeling
-* Cloud Storage Integration
-* Geospatial Web Applications
-* React State Management
-* Deployment & Production Hosting
-
----
-
-## 🚀 Future Enhancements
-
-* Real-time notifications using WebSockets
-* Email alerts for issue updates
-* AI-powered issue categorization
-* Heatmap visualization for hotspots
-* Mobile application support
-* Docker containerization
-* CI/CD using GitHub Actions
-* Automated testing suite
+### 2. Frontend
+```bash
+cd frontend
+npm install
+cp .env.example .env.local
+npm run dev
+```
+Run lint & production build:
+```bash
+cd frontend
+npm run lint
+npm run build
+```
 
 ---
 
 ## 👨‍💻 Team
 
 CivicLens was developed collaboratively by:
-
-- Kumar Yash Raj
-- Aniket Kumar
-
-We jointly worked across the entire development lifecycle, including system design, backend development, frontend implementation, database modeling, authentication, cloud storage integration, deployment, testing, and feature development.
-
-The project was built as a full-stack civic-tech solution to improve the reporting, tracking, and resolution of public infrastructure issues through geospatial visualization, role-based workflows, and community-driven prioritization.
+* **Kumar Yash Raj**
+* **Aniket Kumar**
