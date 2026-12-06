@@ -1,13 +1,15 @@
 import base64
 import json
+import math
 import os
 from datetime import datetime, timezone
-from typing import Optional
+from typing import List, Optional
 
 import httpx
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_EMBED_MODEL = os.getenv("GEMINI_EMBED_MODEL", "text-embedding-004")
 
 LOCATION_BONUS = {
     "Hospital": 15.0,
@@ -176,3 +178,34 @@ async def generate_weekly_digest_text(stats: dict) -> tuple[str, str]:
             return (text or fallback_summary), "gemini"
     except Exception:
         return fallback_summary, "template"
+
+
+def get_text_embedding(text: str) -> Optional[List[float]]:
+    """Fetch a semantic embedding vector via Gemini free tier (returns None if unconfigured)."""
+    if not GEMINI_API_KEY or not text.strip():
+        return None
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_EMBED_MODEL}:embedContent"
+    payload = {
+        "model": f"models/{GEMINI_EMBED_MODEL}",
+        "content": {"parts": [{"text": text[:2000]}]},
+    }
+    try:
+        with httpx.Client(timeout=8.0) as client:
+            res = client.post(url, params={"key": GEMINI_API_KEY}, json=payload)
+            res.raise_for_status()
+            values = res.json().get("embedding", {}).get("values")
+            return values if isinstance(values, list) and values else None
+    except Exception:
+        return None
+
+
+def cosine_similarity(vec_a: List[float], vec_b: List[float]) -> float:
+    """Compute cosine similarity between two equal-length embedding vectors."""
+    if not vec_a or not vec_b or len(vec_a) != len(vec_b):
+        return 0.0
+    dot = sum(a * b for a, b in zip(vec_a, vec_b))
+    norm_a = math.sqrt(sum(a * a for a in vec_a))
+    norm_b = math.sqrt(sum(b * b for b in vec_b))
+    if norm_a == 0.0 or norm_b == 0.0:
+        return 0.0
+    return max(0.0, min(1.0, dot / (norm_a * norm_b)))

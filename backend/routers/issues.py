@@ -2,6 +2,7 @@ import csv
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 import io
+import json
 import math
 import os
 import re
@@ -17,7 +18,12 @@ import auth
 import models
 import schemas
 from database import get_db, supabase
-from services.ai_service import analyze_issue_preview, compute_priority_score
+from services.ai_service import (
+    analyze_issue_preview,
+    compute_priority_score,
+    cosine_similarity,
+    get_text_embedding,
+)
 from services.notification_service import send_status_notification
 
 router = APIRouter(
@@ -182,12 +188,15 @@ def create_issue(
     cat_key = issue_data["category"].value if hasattr(issue_data["category"], "value") else str(issue_data["category"])
     sla_hours = SLA_TARGET_HOURS.get(cat_key, 72)
 
+    emb = get_text_embedding(f"{issue_data.get('title', '')} {issue_data.get('description', '')}")
+
     new_issue = models.Issue(
         **issue_data,
         priority_score=initial_priority,
         sla_due_at=now + timedelta(hours=sla_hours),
         reporter_id=user_id,
         is_anonymous=is_anonymous,
+        embedding_json=json.dumps(emb) if emb else None,
     )
 
     db.add(new_issue)
@@ -237,6 +246,7 @@ def check_duplicates(
     )
 
     query_text = f"{payload.title} {payload.description}"
+    query_embedding = get_text_embedding(query_text)
     matched = []
     for candidate in candidates:
         dist = _haversine_meters(payload.latitude, payload.longitude, candidate.latitude, candidate.longitude)
@@ -244,6 +254,13 @@ def check_duplicates(
             continue
 
         sim = _text_similarity(query_text, f"{candidate.title} {candidate.description}")
+        if query_embedding and candidate.embedding_json:
+            try:
+                cand_emb = json.loads(candidate.embedding_json)
+                emb_sim = cosine_similarity(query_embedding, cand_emb)
+                sim = round(max(sim, 0.5 * sim + 0.5 * emb_sim), 3)
+            except Exception:
+                pass
         same_category = candidate.category == payload.category
         if same_category and (sim >= 0.25 or dist <= 75.0):
             matched.append((candidate, round(dist, 1), sim))

@@ -1,13 +1,14 @@
-import React, { useContext, useState } from 'react';
+import React, { Suspense, lazy, useContext, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthContext } from '../context/authContext';
 import { LanguageContext } from '../context/languageContext';
-import MapWidget from '../components/MapWidget';
 import api from '../services/api';
 import ReportModal from '../components/ReportModal';
 import IssueDetailModal from '../components/IssueDetailModal';
 import { clearOfflineDrafts, getOfflineDrafts } from '../utils/offlineDrafts';
+
+const MapWidget = lazy(() => import('../components/MapWidget'));
 
 const CATEGORIES = ['All', 'Road', 'Water', 'Electricity', 'Sanitation'];
 const STATUSES = ['All', 'Reported', 'Acknowledged', 'In Progress', 'Resolved', 'Reopened'];
@@ -248,7 +249,9 @@ const CitizenView = ({
           <div className="sticky top-8 bg-white rounded-2xl shadow-sm border border-slate-200 p-4 h-[520px] flex flex-col">
             <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-3 px-1">Location Radar</h3>
             <div className="flex-1 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 relative">
-              <MapWidget issues={issues} selectedPosition={selectedPosition} />
+              <Suspense fallback={<div className="h-full w-full flex items-center justify-center text-xs text-slate-400">Loading map...</div>}>
+                <MapWidget issues={issues} selectedPosition={selectedPosition} />
+              </Suspense>
             </div>
             <p className="text-[10px] text-center text-slate-400 mt-3 font-medium">
               Markers are clustered by area. Click any feed item to zoom to its location.
@@ -328,7 +331,9 @@ const AuthorityView = ({
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 h-[600px] flex flex-col sticky top-8">
             <h3 className="text-sm font-bold text-slate-800 mb-3 px-1">Live Locator</h3>
             <div className="flex-1 rounded-xl overflow-hidden bg-slate-100 border border-slate-200">
-              <MapWidget issues={issues} selectedPosition={selectedPosition} />
+              <Suspense fallback={<div className="h-full w-full flex items-center justify-center text-xs text-slate-400">Loading map...</div>}>
+                <MapWidget issues={issues} selectedPosition={selectedPosition} />
+              </Suspense>
             </div>
           </div>
         </div>

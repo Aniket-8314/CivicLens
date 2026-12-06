@@ -1,6 +1,7 @@
 /**
- * Compress an image file client-side using HTML5 Canvas so uploads stay
- * well within Supabase Storage's free-tier limits.
+ * Re-encode and compress an image via HTML5 Canvas.
+ * This reduces upload size for Supabase Storage's free tier and strips
+ * embedded EXIF metadata (camera info, timestamps, raw EXIF GPS tags).
  */
 export async function compressImage(file, maxDimension = 1280, quality = 0.78) {
   if (!file || !file.type.startsWith('image/')) {
@@ -37,7 +38,7 @@ export async function compressImage(file, maxDimension = 1280, quality = 0.78) {
       ctx.drawImage(img, 0, 0, width, height);
       canvas.toBlob(
         (blob) => {
-          if (!blob || blob.size >= file.size) {
+          if (!blob) {
             resolve(file);
             return;
           }

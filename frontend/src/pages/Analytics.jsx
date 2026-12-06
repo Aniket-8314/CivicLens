@@ -1,12 +1,13 @@
-import React, { useState, useEffect, useContext } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useContext } from 'react';
 import { Link } from 'react-router-dom';
 import { AuthContext } from '../context/authContext';
 import api from '../services/api';
-import MapWidget from '../components/MapWidget';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
   PieChart, Pie, Cell, Legend 
 } from 'recharts';
+
+const MapWidget = lazy(() => import('../components/MapWidget'));
 
 const Analytics = () => {
   const { user, logout } = useContext(AuthContext);
@@ -207,7 +208,9 @@ const Analytics = () => {
           <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200 flex flex-col">
             <h3 className="text-lg font-bold text-slate-900 mb-4">Problem Hotspot Heatmap</h3>
             <div className="h-72 rounded-xl overflow-hidden border border-slate-200">
-              <MapWidget showHeatmap heatmapPoints={analytics.heatmap_points || []} />
+              <Suspense fallback={<div className="h-full w-full flex items-center justify-center text-xs text-slate-400">Loading heatmap...</div>}>
+                <MapWidget showHeatmap heatmapPoints={analytics.heatmap_points || []} />
+              </Suspense>
             </div>
           </div>
         </div>

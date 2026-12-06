@@ -61,6 +61,7 @@ class Issue(Base):
     supervising_authority_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     is_anonymous = Column(Boolean, default=False, nullable=False)
     reporter_contact = Column(String, nullable=True)
+    embedding_json = Column(Text, nullable=True)
 
     reporter_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
     
