@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 import io
 import math
+import os
 import re
 import uuid
 from typing import List, Optional
@@ -253,6 +254,7 @@ def check_duplicates(
 
 @router.post("/upload-image")
 async def upload_image(
+    request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: dict = Depends(auth.get_current_user),
@@ -270,17 +272,19 @@ async def upload_image(
             detail="Image must be 5 MB or smaller.",
         )
 
-    if supabase is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Image storage is not configured.",
-        )
-
     user_id = int(current_user["sub"])
     _enforce_rate_limit(db, f"upload_image:user:{user_id}", MAX_UPLOADS_PER_WINDOW)
 
     file_extension = file.filename.split(".")[-1] if file.filename and "." in file.filename else "jpg"
     unique_filename = f"{uuid.uuid4()}.{file_extension}"
+
+    if supabase is None:
+        os.makedirs("local_uploads", exist_ok=True)
+        local_path = os.path.join("local_uploads", unique_filename)
+        with open(local_path, "wb") as f:
+            f.write(file_bytes)
+        base = str(request.base_url).rstrip("/")
+        return {"image_url": f"{base}/local-uploads/{unique_filename}"}
 
     try:
         supabase.storage.from_("issue-images").upload(
