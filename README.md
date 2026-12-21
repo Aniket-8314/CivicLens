@@ -1,5 +1,8 @@
 # CivicLens — Full-Stack Civic Infrastructure Management Platform
 
+[![CI](https://github.com/Aniket-8314/CivicLens/actions/workflows/ci.yml/badge.svg)](https://github.com/Aniket-8314/CivicLens/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A modern civic-tech platform that empowers citizens to report public infrastructure issues and enables municipal authorities and field crews to monitor, prioritize, and resolve them within SLA targets through an interactive geospatial dashboard.
 
 ---
