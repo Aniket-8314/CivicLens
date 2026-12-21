@@ -1,5 +1,6 @@
 import React, { useState, useContext } from 'react';
-import { AuthContext } from '../context/AuthContext';
+import { Link } from 'react-router-dom';
+import { AuthContext } from '../context/authContext';
 import api from '../services/api';
 
 const Login = () => {
@@ -75,7 +76,7 @@ const Login = () => {
           </button>
         </form>
          <p className="mt-4 text-center text-sm text-gray-600">
-        Don't have an account? <a href="/register" className="text-blue-600 hover:underline">Sign up here</a>
+        Don't have an account? <Link to="/register" className="text-blue-600 hover:underline">Sign up here</Link>
       </p>
       </div>
      

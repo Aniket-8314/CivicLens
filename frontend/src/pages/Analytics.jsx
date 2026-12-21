@@ -1,22 +1,29 @@
-import React, { useState, useEffect, useContext } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useContext } from 'react';
 import { Link } from 'react-router-dom';
-import { AuthContext } from '../context/AuthContext';
+import { AuthContext } from '../context/authContext';
 import api from '../services/api';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
   PieChart, Pie, Cell, Legend 
 } from 'recharts';
 
+const MapWidget = lazy(() => import('../components/MapWidget'));
+
 const Analytics = () => {
   const { user, logout } = useContext(AuthContext);
   const [analytics, setAnalytics] = useState(null);
+  const [digest, setDigest] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchAnalytics = async () => {
       try {
-        const response = await api.get('/analytics/summary');
-        setAnalytics(response.data);
+        const [summaryRes, digestRes] = await Promise.all([
+          api.get('/analytics/summary'),
+          api.get('/analytics/weekly-digest'),
+        ]);
+        setAnalytics(summaryRes.data);
+        setDigest(digestRes.data);
       } catch (error) {
         console.error("Failed to fetch analytics:", error);
       } finally {
@@ -27,7 +34,7 @@ const Analytics = () => {
   }, []);
 
   // Colors for the Donut Chart
-  const COLORS = ['#e11d48', '#fbbf24', '#10b981']; // Red (Reported), Yellow (In Progress), Green (Resolved)
+  const COLORS = ['#e11d48', '#4f46e5', '#fbbf24', '#10b981', '#ea580c'];
 
   if (loading) return <div className="p-10 text-center">Loading City Intelligence...</div>;
   if (!analytics) return <div className="p-10 text-center text-red-500">Failed to load data.</div>;
@@ -75,33 +82,51 @@ const Analytics = () => {
           <p className="text-slate-500 mt-2 text-lg">Real-time infrastructure analytics and resolution metrics.</p>
         </div>
 
+        {digest && (
+          <div className="mb-8 bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-2xl p-6 shadow-md">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-black uppercase tracking-widest text-blue-300">
+                Weekly Authority Digest ({digest.period_days} Days)
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider bg-white/10 px-2.5 py-0.5 rounded-full">
+                {digest.ai_provider === 'gemini' ? 'Gemini AI Summary' : 'Automated Summary'}
+              </span>
+            </div>
+            <p className="text-sm sm:text-base text-slate-100 leading-relaxed">{digest.summary}</p>
+          </div>
+        )}
+
         {/* Top KPI Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          
-          {/* Card 1: Total */}
-          <div className="bg-white rounded-xl p-6 shadow-sm border-l-4 border-l-blue-600 border-y border-r border-slate-200 flex justify-between items-center">
-            <div>
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Total Reports</p>
-              <p className="text-4xl font-black text-slate-900">{analytics.total}</p>
-            </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+          <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-l-blue-600 border-y border-r border-slate-200">
+            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Total Reports</p>
+            <p className="text-3xl font-black text-slate-900">{analytics.total}</p>
           </div>
 
-          {/* Card 2: Pending */}
-          <div className="bg-white rounded-xl p-6 shadow-sm border-l-4 border-l-yellow-500 border-y border-r border-slate-200 flex justify-between items-center">
-            <div>
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Pending Resolution</p>
-              <p className="text-4xl font-black text-slate-900">
-                {(analytics.by_status['Reported'] || 0) + (analytics.by_status['In Progress'] || 0)}
-              </p>
-            </div>
+          <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-l-yellow-500 border-y border-r border-slate-200">
+            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Pending</p>
+            <p className="text-3xl font-black text-slate-900">
+              {(analytics.by_status['Reported'] || 0) +
+                (analytics.by_status['Acknowledged'] || 0) +
+                (analytics.by_status['In Progress'] || 0) +
+                (analytics.by_status['Reopened'] || 0)}
+            </p>
           </div>
 
-          {/* Card 3: Resolved */}
-          <div className="bg-white rounded-xl p-6 shadow-sm border-l-4 border-l-green-500 border-y border-r border-slate-200 flex justify-between items-center">
-            <div>
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Recently Solved</p>
-              <p className="text-4xl font-black text-slate-900">{analytics.by_status['Resolved'] || 0}</p>
-            </div>
+          <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-l-green-500 border-y border-r border-slate-200">
+            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Resolved</p>
+            <p className="text-3xl font-black text-slate-900">{analytics.by_status['Resolved'] || 0}</p>
+          </div>
+
+          <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-l-indigo-500 border-y border-r border-slate-200">
+            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Avg Resolution</p>
+            <p className="text-3xl font-black text-slate-900">{analytics.avg_resolution_hours ?? 0}h</p>
+          </div>
+
+          <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-l-red-500 border-y border-r border-slate-200">
+            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">SLA Compliance</p>
+            <p className="text-3xl font-black text-slate-900">{analytics.sla_compliance_pct ?? 100}%</p>
+            <p className="text-[11px] text-red-600 font-semibold mt-0.5">{analytics.overdue_count ?? 0} overdue</p>
           </div>
         </div>
 
@@ -159,6 +184,35 @@ const Analytics = () => {
             </div>
           </div>
 
+        </div>
+
+        {/* Trends & Hotspot Heatmap */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
+          <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200">
+            <h3 className="text-lg font-bold text-slate-900 mb-6">7-Day Submitted vs Resolved</h3>
+            <div className="h-72 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={analytics.daily_trends || []} margin={{ top: 5, right: 20, left: -20, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                  <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="submitted" name="Submitted" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="resolved" name="Resolved" fill="#10b981" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200 flex flex-col">
+            <h3 className="text-lg font-bold text-slate-900 mb-4">Problem Hotspot Heatmap</h3>
+            <div className="h-72 rounded-xl overflow-hidden border border-slate-200">
+              <Suspense fallback={<div className="h-full w-full flex items-center justify-center text-xs text-slate-400">Loading heatmap...</div>}>
+                <MapWidget showHeatmap heatmapPoints={analytics.heatmap_points || []} />
+              </Suspense>
+            </div>
+          </div>
         </div>
       </main>
     </div>

@@ -1,7 +1,7 @@
 import React, { useState, useContext } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../services/api';
-import { AuthContext } from '../context/AuthContext';
+import { AuthContext } from '../context/authContext';
 
 const Register = () => {
   const [fullName, setFullName] = useState('');
@@ -9,7 +9,8 @@ const Register = () => {
   const [password, setPassword] = useState('');
   
   // NEW: State for the secret code
-  const [authoritySecret, setAuthoritySecret] = useState(''); 
+  const [authoritySecret, setAuthoritySecret] = useState('');
+  const [staffRole, setStaffRole] = useState('authority'); 
   
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -26,13 +27,21 @@ const Register = () => {
         full_name: fullName,
         email: email,
         password: password,
-        authority_secret: authoritySecret.trim() !== '' ? authoritySecret : null 
+        authority_secret: authoritySecret.trim() !== '' ? authoritySecret : null,
+        role: authoritySecret.trim() !== '' ? staffRole : null,
       };
 
       await api.post('/users/register', payload);
 
-      await login(email, password); 
-      
+      const loginRes = await api.post('/users/login', {
+        email: email,
+        password: password,
+      });
+      const token = loginRes.data.access_token;
+      localStorage.setItem('token', token);
+      const userRes = await api.get('/users/me');
+      login(token, userRes.data.user);
+
       navigate('/');
       
     } catch (err) {
@@ -104,13 +113,23 @@ const Register = () => {
           {/* NEW: Authority Secret Field (Visually separated so citizens ignore it) */}
           <div className="pt-4 mt-4 border-t border-slate-200">
             <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-              City Officials Only (Optional)
+              City Staff Only (Optional)
             </label>
             <input 
               type="password" value={authoritySecret} onChange={(e) => setAuthoritySecret(e.target.value)}
               className="w-full px-4 py-2 bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-slate-500 outline-none transition-all text-sm placeholder:text-slate-400"
-              placeholder="Enter Authority Access Code"
+              placeholder="Enter Authority or Field Worker Code"
             />
+            {authoritySecret.trim() !== '' && (
+              <select
+                value={staffRole}
+                onChange={(e) => setStaffRole(e.target.value)}
+                className="mt-2 w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-700"
+              >
+                <option value="authority">City Authority / Admin (uses Authority Code)</option>
+                <option value="field_worker">Field Worker (uses Field Worker Code)</option>
+              </select>
+            )}
             <p className="text-[10px] text-slate-400 mt-1">
               Leave blank if you are registering as a regular citizen.
             </p>
