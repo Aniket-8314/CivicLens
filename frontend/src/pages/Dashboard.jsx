@@ -11,7 +11,7 @@ import { clearOfflineDrafts, getOfflineDrafts } from '../utils/offlineDrafts';
 const MapWidget = lazy(() => import('../components/MapWidget'));
 
 const CATEGORIES = ['All', 'Road', 'Water', 'Electricity', 'Sanitation'];
-const STATUSES = ['All', 'Reported', 'Acknowledged', 'In Progress', 'Resolved', 'Reopened'];
+const STATUSES = ['All', 'Reported', 'Acknowledged', 'In Progress', 'Resolved', 'Reopened', 'Withdrawn'];
 
 const FilterBar = ({
   search,
@@ -167,7 +167,9 @@ const CitizenView = ({
                           ? 'bg-green-100 text-green-700'
                           : issue.status === 'In Progress'
                             ? 'bg-blue-100 text-blue-700'
-                            : 'bg-yellow-100 text-yellow-700'
+                            : issue.status === 'Withdrawn'
+                              ? 'bg-slate-200 text-slate-600'
+                              : 'bg-yellow-100 text-yellow-700'
                       }`}
                     >
                       {issue.status}
@@ -477,7 +479,9 @@ const AuthorityView = ({
                                 ? 'bg-green-100 text-green-700'
                                 : issue.status === 'In Progress'
                                   ? 'bg-blue-100 text-blue-700'
-                                  : 'bg-yellow-100 text-yellow-700'
+                                  : issue.status === 'Withdrawn'
+                                    ? 'bg-slate-200 text-slate-600'
+                                    : 'bg-yellow-100 text-yellow-700'
                             }`}
                           >
                             {issue.status}
@@ -501,7 +505,7 @@ const AuthorityView = ({
                                 Start Work
                               </button>
                             )}
-                            {issue.status !== 'Resolved' && (
+                            {issue.status !== 'Resolved' && issue.status !== 'Withdrawn' && (
                               <button
                                 onClick={() => handleStatusChange(issue.id, 'Resolved')}
                                 className="bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 px-3 py-1.5 rounded-lg text-xs font-bold transition-all hover:shadow-sm whitespace-nowrap"
@@ -783,6 +787,10 @@ const Dashboard = () => {
         onClose={() => setActiveIssue(null)}
         onUpdated={(updated) => {
           setActiveIssue(updated);
+          refreshDashboard();
+        }}
+        onDeleted={() => {
+          setActiveIssue(null);
           refreshDashboard();
         }}
       />

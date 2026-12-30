@@ -434,3 +434,78 @@ def test_anonymous_reporting_and_user_preferences(client):
     )
     assert pref_res.status_code == 200
     assert pref_res.json()["telegram_chat_id"] == "123456789"
+
+
+def test_withdraw_and_admin_delete_issue(client):
+    reporter = _register_and_login(client, "rep@example.com", "Reporter User")
+    other = _register_and_login(client, "other@example.com", "Other Citizen")
+
+    # Register an admin explicitly (role="admin" with TEST_ADMIN_KEY)
+    reg_admin = client.post(
+        "/users/register",
+        json={
+            "email": "superadmin@example.com",
+            "full_name": "Super Admin",
+            "password": "Password123!",
+            "role": "admin",
+            "authority_secret": "TEST_ADMIN_KEY",
+        },
+    )
+    assert reg_admin.status_code == 201, reg_admin.text
+    admin_login = client.post(
+        "/users/login",
+        json={"email": "superadmin@example.com", "password": "Password123!"},
+    )
+    admin = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
+    create_res = client.post(
+        "/issues/create",
+        headers=reporter,
+        json={
+            "title": "Accidental duplicate report",
+            "description": "Submitted twice by mistake.",
+            "category": "Road",
+            "latitude": 25.54,
+            "longitude": 84.85,
+        },
+    )
+    assert create_res.status_code == 201
+    issue_id = create_res.json()["id"]
+
+    # Non-reporter cannot withdraw
+    assert client.post(f"/issues/{issue_id}/withdraw", headers=other, json={}).status_code == 403
+
+    # Reporter can withdraw an unassigned Reported issue
+    wd = client.post(
+        f"/issues/{issue_id}/withdraw",
+        headers=reporter,
+        json={"note": "Duplicate mistake"},
+    )
+    assert wd.status_code == 200, wd.text
+    assert wd.json()["status"] == "Withdrawn"
+    assert wd.json()["is_overdue"] is False
+
+    # Hidden from default public feed, visible under explicit ?status=Withdrawn filter
+    assert all(i["id"] != issue_id for i in client.get("/issues/fetch").json())
+    assert any(i["id"] == issue_id for i in client.get("/issues/fetch?status=Withdrawn").json())
+
+    # Excluded from analytics total
+    assert client.get("/analytics/summary").json()["total"] == 0
+
+    # Staff cannot move a withdrawn issue back to In Progress
+    assert (
+        client.patch(
+            f"/issues/{issue_id}/status",
+            headers=admin,
+            json={"status": "In Progress"},
+        ).status_code
+        == 400
+    )
+
+    # Non-admin cannot permanently delete
+    assert client.delete(f"/issues/{issue_id}", headers=reporter).status_code == 403
+
+    # Admin can permanently delete
+    del_res = client.delete(f"/issues/{issue_id}", headers=admin)
+    assert del_res.status_code == 200, del_res.text
+    assert client.get(f"/issues/{issue_id}").status_code == 404
