@@ -485,9 +485,22 @@ def test_withdraw_and_admin_delete_issue(client):
     assert wd.json()["status"] == "Withdrawn"
     assert wd.json()["is_overdue"] is False
 
-    # Hidden from default public feed, visible under explicit ?status=Withdrawn filter
+    # Hidden from default public feed for everyone
     assert all(i["id"] != issue_id for i in client.get("/issues/fetch").json())
-    assert any(i["id"] == issue_id for i in client.get("/issues/fetch?status=Withdrawn").json())
+
+    # Private visibility: anonymous & other citizens CANNOT see it even with ?status=Withdrawn or direct URL
+    assert client.get("/issues/fetch?status=Withdrawn").json() == []
+    assert client.get("/issues/fetch?status=Withdrawn", headers=other).json() == []
+    assert client.get(f"/issues/{issue_id}").status_code == 404
+    assert client.get(f"/issues/{issue_id}", headers=other).status_code == 404
+    assert client.get(f"/issues/{issue_id}/timeline", headers=other).status_code == 404
+    assert client.get(f"/issues/{issue_id}/comments", headers=other).status_code == 404
+
+    # Original reporter and admin CAN still view it under ?status=Withdrawn and direct URL
+    assert any(i["id"] == issue_id for i in client.get("/issues/fetch?status=Withdrawn", headers=reporter).json())
+    assert any(i["id"] == issue_id for i in client.get("/issues/fetch?status=Withdrawn", headers=admin).json())
+    assert client.get(f"/issues/{issue_id}", headers=reporter).status_code == 200
+    assert client.get(f"/issues/{issue_id}", headers=admin).status_code == 200
 
     # Excluded from analytics total
     assert client.get("/analytics/summary").json()["total"] == 0

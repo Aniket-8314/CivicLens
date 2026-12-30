@@ -66,6 +66,20 @@ def _enforce_rate_limit(db: Session, key: str, max_hits: int, window_minutes: in
     db.commit()
 
 
+def _can_view_withdrawn(issue: models.Issue, current_user: Optional[dict]) -> bool:
+    """Withdrawn issues are private: visible only to the original reporter, authorities, and admins."""
+    if issue.status != models.IssueStatus.WITHDRAWN:
+        return True
+    if not current_user:
+        return False
+    if current_user.get("is_authority") or current_user.get("role") == "admin":
+        return True
+    try:
+        return issue.reporter_id == int(current_user["sub"])
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def _haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Return great-circle distance in meters between two lat/lng coordinates."""
     r = 6371000.0
@@ -360,6 +374,11 @@ def get_issues(
 
     if issue_status:
         query = query.filter(models.Issue.status == issue_status)
+        if issue_status == models.IssueStatus.WITHDRAWN:
+            if not current_user:
+                return []
+            if not (current_user.get("is_authority") or current_user.get("role") == "admin"):
+                query = query.filter(models.Issue.reporter_id == int(current_user["sub"]))
     else:
         query = query.filter(models.Issue.status != models.IssueStatus.WITHDRAWN)
 
@@ -392,7 +411,12 @@ def export_issues_csv(
     if not current_user.get("is_authority"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Authority access required")
 
-    issues = db.query(models.Issue).order_by(models.Issue.priority_score.desc(), models.Issue.created_at.desc()).all()
+    issues = (
+        db.query(models.Issue)
+        .filter(models.Issue.status != models.IssueStatus.WITHDRAWN)
+        .order_by(models.Issue.priority_score.desc(), models.Issue.created_at.desc())
+        .all()
+    )
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(["ID", "Title", "Category", "Status", "Severity", "Priority", "Upvotes", "Landmark", "Assigned To", "SLA Due", "Created At"])
@@ -427,7 +451,7 @@ def get_single_issue(
     current_user: Optional[dict] = Depends(auth.get_optional_current_user),
 ):
     issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
-    if not issue:
+    if not issue or not _can_view_withdrawn(issue, current_user):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
     return _serialize_issues([issue], db, current_user)[0]
 
@@ -727,9 +751,13 @@ def delete_issue(
 
 
 @router.get("/{issue_id}/timeline", response_model=List[schemas.TimelineEventResponse])
-def get_issue_timeline(issue_id: int, db: Session = Depends(get_db)):
+def get_issue_timeline(
+    issue_id: int,
+    db: Session = Depends(get_db),
+    current_user: Optional[dict] = Depends(auth.get_optional_current_user),
+):
     issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
-    if not issue:
+    if not issue or not _can_view_withdrawn(issue, current_user):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
 
     events = (
@@ -755,9 +783,13 @@ def get_issue_timeline(issue_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{issue_id}/comments", response_model=List[schemas.CommentResponse])
-def get_issue_comments(issue_id: int, db: Session = Depends(get_db)):
+def get_issue_comments(
+    issue_id: int,
+    db: Session = Depends(get_db),
+    current_user: Optional[dict] = Depends(auth.get_optional_current_user),
+):
     issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
-    if not issue:
+    if not issue or not _can_view_withdrawn(issue, current_user):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
 
     comments = (
@@ -792,8 +824,13 @@ def add_issue_comment(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Comment cannot be empty.")
 
     issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
-    if not issue:
+    if not issue or not _can_view_withdrawn(issue, current_user):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    if issue.status == models.IssueStatus.WITHDRAWN:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot comment on a withdrawn issue.",
+        )
 
     user_id = int(current_user["sub"])
     _enforce_rate_limit(db, f"comment:user:{user_id}", 15)
@@ -823,8 +860,13 @@ def toggle_upvote(
     user_id = int(current_user["sub"])
     issue = db.query(models.Issue).filter(models.Issue.id == id).first()
 
-    if not issue:
+    if not issue or not _can_view_withdrawn(issue, current_user):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    if issue.status == models.IssueStatus.WITHDRAWN:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot upvote a withdrawn issue.",
+        )
 
     existing_upvote = db.query(models.Upvote).filter(
         models.Upvote.issue_id == id,
