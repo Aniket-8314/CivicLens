@@ -21,20 +21,23 @@ def _as_utc(dt: datetime) -> datetime:
 
 @router.get("/summary")
 def get_analytics_summary(db: Session = Depends(get_db)):
-    total_issues = db.query(models.Issue).count()
+    active_query = db.query(models.Issue).filter(models.Issue.status != models.IssueStatus.WITHDRAWN)
+    total_issues = active_query.count()
 
     status_counts = (
         db.query(models.Issue.status, func.count(models.Issue.id))
+        .filter(models.Issue.status != models.IssueStatus.WITHDRAWN)
         .group_by(models.Issue.status)
         .all()
     )
     category_counts = (
         db.query(models.Issue.category, func.count(models.Issue.id))
+        .filter(models.Issue.status != models.IssueStatus.WITHDRAWN)
         .group_by(models.Issue.category)
         .all()
     )
 
-    all_issues = db.query(models.Issue).all()
+    all_issues = active_query.all()
     now = datetime.now(timezone.utc)
 
     resolution_hours = []
@@ -89,7 +92,14 @@ def get_analytics_summary(db: Session = Depends(get_db)):
 @router.get("/weekly-digest")
 async def get_weekly_digest(db: Session = Depends(get_db)):
     cutoff = datetime.now(timezone.utc) - timedelta(days=7)
-    recent_issues = db.query(models.Issue).filter(models.Issue.created_at >= cutoff).all()
+    recent_issues = (
+        db.query(models.Issue)
+        .filter(
+            models.Issue.created_at >= cutoff,
+            models.Issue.status != models.IssueStatus.WITHDRAWN,
+        )
+        .all()
+    )
 
     by_category = Counter(
         issue.category.value if hasattr(issue.category, "value") else str(issue.category)

@@ -9,15 +9,17 @@ const STATUS_BADGE = {
   Acknowledged: 'bg-indigo-100 text-indigo-700',
   Reopened: 'bg-orange-100 text-orange-700',
   Reported: 'bg-yellow-100 text-yellow-700',
+  Withdrawn: 'bg-slate-200 text-slate-600',
 };
 
-const IssueDetailModal = ({ issue, user, onClose, onUpdated }) => {
+const IssueDetailModal = ({ issue, user, onClose, onUpdated, onDeleted }) => {
   const queryClient = useQueryClient();
   const [commentText, setCommentText] = useState('');
   const [nextStatus, setNextStatus] = useState(issue?.status || 'Acknowledged');
   const [statusNote, setStatusNote] = useState('');
   const [proofFile, setProofFile] = useState(null);
   const [reopenNote, setReopenNote] = useState('');
+  const [withdrawNote, setWithdrawNote] = useState('');
   const [actionError, setActionError] = useState('');
 
   const issueId = issue?.id;
@@ -107,12 +109,43 @@ const IssueDetailModal = ({ issue, user, onClose, onUpdated }) => {
     },
   });
 
+  const withdrawMutation = useMutation({
+    mutationFn: () => api.post(`/issues/${issueId}/withdraw`, { note: withdrawNote.trim() || null }),
+    onSuccess: (res) => {
+      setWithdrawNote('');
+      setActionError('');
+      queryClient.invalidateQueries({ queryKey: ['issue-timeline', issueId] });
+      onUpdated(res.data);
+    },
+    onError: (err) => {
+      setActionError(err.response?.data?.detail || 'Could not withdraw issue.');
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => api.delete(`/issues/${issueId}`),
+    onSuccess: () => {
+      setActionError('');
+      if (onDeleted) onDeleted(issueId);
+      onClose();
+    },
+    onError: (err) => {
+      setActionError(err.response?.data?.detail || 'Could not delete issue.');
+    },
+  });
+
   if (!issue) return null;
 
   const isReporter = user?.id === issue.reporter_id;
+  const isAdmin = user?.role === 'admin';
   const isInAssignedCrew =
     issue.assigned_to_id === user?.id ||
     (issue.assigned_workers || []).some((w) => w.id === user?.id);
+  const canWithdraw =
+    isReporter &&
+    issue.status === 'Reported' &&
+    !issue.assigned_to_id &&
+    (issue.assigned_workers || []).length === 0;
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
@@ -219,8 +252,60 @@ const IssueDetailModal = ({ issue, user, onClose, onUpdated }) => {
           </div>
         )}
 
+        {/* Citizen Withdraw (before crew assignment) */}
+        {canWithdraw && (
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5">
+            <p className="text-xs font-bold text-slate-700">
+              Reported by mistake? You can withdraw this issue before a crew is assigned.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={withdrawNote}
+                onChange={(e) => setWithdrawNote(e.target.value)}
+                placeholder="Optional reason for withdrawing..."
+                className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+              />
+              <button
+                type="button"
+                disabled={withdrawMutation.isPending}
+                onClick={() => {
+                  if (window.confirm('Withdraw this report? It will be hidden from the public feed.')) {
+                    withdrawMutation.mutate();
+                  }
+                }}
+                className="bg-slate-700 hover:bg-slate-900 text-white text-xs font-bold px-4 py-2 rounded-lg shrink-0"
+              >
+                {withdrawMutation.isPending ? 'Withdrawing...' : 'Withdraw Issue'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Admin Permanent Delete (spam / duplicate / privacy) */}
+        {isAdmin && (
+          <div className="bg-red-50 border border-red-200 rounded-xl p-3 flex items-center justify-between gap-3">
+            <p className="text-xs font-semibold text-red-800">
+              Admin moderation: permanently remove spam, duplicate, or privacy-violating reports.
+            </p>
+            <button
+              type="button"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (window.confirm(`Permanently delete issue #${issue.id}? This cannot be undone.`)) {
+                  deleteMutation.mutate();
+                }
+              }}
+              className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg shrink-0"
+            >
+              {deleteMutation.isPending ? 'Deleting...' : 'Delete Permanently'}
+            </button>
+          </div>
+        )}
+
         {/* Authority / Assigned Field Worker Status & Proof-of-Fix Form */}
-        {(user?.is_authority || (user?.role === 'field_worker' && isInAssignedCrew)) && (
+        {issue.status !== 'Withdrawn' &&
+          (user?.is_authority || (user?.role === 'field_worker' && isInAssignedCrew)) && (
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
             <h3 className="text-xs font-black uppercase tracking-wider text-slate-500">Authority Update</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

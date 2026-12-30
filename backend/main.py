@@ -8,12 +8,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from sqlalchemy import text
+
 import models
 from database import engine
 from routers import analytics, issues, users
 
 os.makedirs("local_uploads", exist_ok=True)
 models.Base.metadata.create_all(bind=engine)
+
+# Safe, idempotent PostgreSQL enum upgrade (no-op on SQLite).
+if engine.dialect.name == "postgresql":
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        conn.execute(text("ALTER TYPE issuestatus ADD VALUE IF NOT EXISTS 'WITHDRAWN'"))
 
 app = FastAPI(title="CivicLens API", version="1.0.0")
 app.mount("/local-uploads", StaticFiles(directory="local_uploads"), name="local-uploads")

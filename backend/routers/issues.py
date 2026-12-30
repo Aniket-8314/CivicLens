@@ -121,7 +121,10 @@ def _serialize_issues(issues: List[models.Issue], db: Session, current_user: Opt
             for a in (issue.worker_assignments or [])
             if a.worker
         ]
-        if issue.sla_due_at is not None and issue.status != models.IssueStatus.RESOLVED:
+        if issue.sla_due_at is not None and issue.status not in (
+            models.IssueStatus.RESOLVED,
+            models.IssueStatus.WITHDRAWN,
+        ):
             due = issue.sla_due_at if issue.sla_due_at.tzinfo else issue.sla_due_at.replace(tzinfo=timezone.utc)
             item.is_overdue = due < now
         else:
@@ -357,6 +360,8 @@ def get_issues(
 
     if issue_status:
         query = query.filter(models.Issue.status == issue_status)
+    else:
+        query = query.filter(models.Issue.status != models.IssueStatus.WITHDRAWN)
 
     if search and search.strip():
         pattern = f"%{search.strip()}%"
@@ -440,6 +445,11 @@ def assign_issue(
     issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
     if not issue:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    if issue.status == models.IssueStatus.WITHDRAWN:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot assign a crew to a withdrawn issue.",
+        )
 
     actor_id = int(current_user["sub"])
 
@@ -508,6 +518,11 @@ def update_issue_status(
     issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
     if not issue:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    if issue.status == models.IssueStatus.WITHDRAWN:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Withdrawn issues cannot change status.",
+        )
 
     is_in_crew = issue.assigned_to_id == user_id or any(a.worker_id == user_id for a in issue.worker_assignments)
     is_assigned_worker = current_user.get("role") == "field_worker" and is_in_crew
@@ -623,6 +638,92 @@ def confirm_fix(
     db.commit()
     db.refresh(issue)
     return _serialize_issues([issue], db, current_user)[0]
+
+
+@router.post("/{issue_id}/withdraw", response_model=schemas.IssueResponse)
+def withdraw_issue(
+    issue_id: int,
+    payload: schemas.IssueActionNote,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(auth.get_current_user),
+):
+    """Allow the original reporter to softly withdraw an unassigned 'Reported' issue."""
+    user_id = int(current_user["sub"])
+    issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
+    if not issue:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    if issue.reporter_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the original reporter can withdraw this issue.",
+        )
+    if issue.status != models.IssueStatus.REPORTED:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only issues with status 'Reported' can be withdrawn.",
+        )
+    if issue.assigned_to_id is not None or len(issue.worker_assignments or []) > 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot withdraw an issue after a crew has been assigned.",
+        )
+
+    old_status = issue.status.value
+    issue.status = models.IssueStatus.WITHDRAWN
+    reason = payload.note.strip() if payload.note and payload.note.strip() else "Reporter withdrew the issue."
+    db.add(
+        models.IssueTimelineEvent(
+            issue_id=issue.id,
+            actor_id=user_id,
+            old_status=old_status,
+            new_status=models.IssueStatus.WITHDRAWN.value,
+            note=reason,
+        )
+    )
+    db.add(
+        models.AuditLog(
+            actor_id=user_id,
+            action="withdraw_issue",
+            target_type="issue",
+            target_id=issue.id,
+            details=reason,
+        )
+    )
+    db.commit()
+    db.refresh(issue)
+    return _serialize_issues([issue], db, current_user)[0]
+
+
+@router.delete("/{issue_id}")
+def delete_issue(
+    issue_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(auth.get_current_user),
+):
+    """Permanently delete an issue (Admin only, e.g., spam, duplicate, or privacy violation)."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admins can permanently delete issues.",
+        )
+    issue = db.query(models.Issue).filter(models.Issue.id == issue_id).first()
+    if not issue:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+
+    actor_id = int(current_user["sub"])
+    db.add(
+        models.AuditLog(
+            actor_id=actor_id,
+            action="delete_issue",
+            target_type="issue",
+            target_id=issue.id,
+            details=f"Deleted '{issue.title}' ({issue.category.value}, {issue.status.value})",
+        )
+    )
+    db.query(models.Upvote).filter(models.Upvote.issue_id == issue.id).delete(synchronize_session=False)
+    db.delete(issue)
+    db.commit()
+    return {"status": "deleted", "issue_id": issue_id}
 
 
 @router.get("/{issue_id}/timeline", response_model=List[schemas.TimelineEventResponse])

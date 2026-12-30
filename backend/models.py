@@ -32,6 +32,7 @@ class IssueStatus(str, enum.Enum):
     IN_PROGRESS = "In Progress"
     RESOLVED = "Resolved"
     REOPENED = "Reopened"
+    WITHDRAWN = "Withdrawn"
 
     
 class Issue(Base):

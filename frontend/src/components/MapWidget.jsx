@@ -11,6 +11,7 @@ const STATUS_COLORS = {
   Acknowledged: '#4f46e5',
   Reopened: '#ea580c',
   Reported: '#e11d48',
+  Withdrawn: '#64748b',
 };
 
 const createStatusIcon = (status) => {
